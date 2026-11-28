@@ -1,0 +1,14 @@
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.coverage
+htmlcov
+.venv
+.env
+*.egg-info
+dist
+build
+.git
+tests/__pycache__
+alembic/__pycache__
