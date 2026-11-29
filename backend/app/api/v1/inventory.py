@@ -1,7 +1,7 @@
 """Inventory Management endpoints."""
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,8 @@ from app.schemas.inventory import (
     StoreProductResponse,
     StoreProductUpdate,
 )
+from app.streaming.outbox import enqueue_outbox_event, try_flush_outbox_background
+from app.streaming.pipeline import INVENTORY_TOPIC
 
 router = APIRouter()
 
@@ -64,6 +66,7 @@ async def update_store_inventory(
     store_id: uuid.UUID,
     product_id: uuid.UUID,
     payload: StoreProductUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
@@ -78,6 +81,7 @@ async def update_store_inventory(
         raise HTTPException(status_code=404, detail="Store-product inventory record not found")
 
     sp, prod, store = row
+    prev_stock = sp.current_stock
     sp.current_stock = payload.current_stock
     if payload.reorder_point is not None:
         sp.reorder_point = payload.reorder_point
@@ -86,8 +90,27 @@ async def update_store_inventory(
     if payload.pending_orders is not None:
         sp.pending_orders = payload.pending_orders
 
+    enqueue_outbox_event(
+        db,
+        topic=INVENTORY_TOPIC,
+        artifact_id="inventory-event-v1",
+        event_type="inventory.updated",
+        aggregate_type="store_product",
+        aggregate_id=str(sp.id),
+        store_id=store_id,
+        product_id=product_id,
+        payload={
+            "previous_stock": prev_stock,
+            "new_stock": sp.current_stock,
+            "quantity_delta": sp.current_stock - prev_stock,
+            "reorder_point": sp.reorder_point,
+            "pending_orders": sp.pending_orders,
+            "is_synthetic": True,
+        },
+    )
     await db.commit()
     await db.refresh(sp)
+    background_tasks.add_task(try_flush_outbox_background)
 
     resp = StoreProductResponse.model_validate(sp)
     resp.store_name = store.name

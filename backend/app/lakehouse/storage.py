@@ -1,4 +1,4 @@
-"""MinIO S3 Medallion Storage Client (Bronze / Silver / Gold)."""
+"""MinIO S3 Medallion Storage Client (stockali-bronze / stockali-silver / stockali-gold)."""
 import io
 import logging
 from typing import Any
@@ -13,7 +13,11 @@ from botocore.exceptions import ClientError
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
-MEDALLION_BUCKETS = ("bronze", "silver", "gold")
+
+BRONZE_BUCKET = "stockali-bronze"
+SILVER_BUCKET = "stockali-silver"
+GOLD_BUCKET = "stockali-gold"
+MEDALLION_BUCKETS = (BRONZE_BUCKET, SILVER_BUCKET, GOLD_BUCKET)
 
 
 def get_s3_client():
@@ -28,7 +32,7 @@ def get_s3_client():
 
 
 def ensure_medallion_buckets() -> dict[str, bool]:
-    """Ensure bronze, silver, and gold buckets exist with versioning enabled."""
+    """Ensure stockali-bronze, stockali-silver, and stockali-gold exist with versioning."""
     s3 = get_s3_client()
     status: dict[str, bool] = {}
     existing = {b["Name"] for b in s3.list_buckets().get("Buckets", [])}
@@ -44,9 +48,9 @@ def ensure_medallion_buckets() -> dict[str, bool]:
 
 
 def write_parquet_to_layer(bucket: str, key: str, df: pd.DataFrame) -> str:
-    """Serialize a DataFrame to Parquet and upload to MinIO Medallion bucket."""
+    """Serialize a DataFrame to Snappy Parquet and upload to MinIO Medallion bucket."""
     if bucket not in MEDALLION_BUCKETS:
-        raise ValueError(f"Invalid Medallion bucket '{bucket}'")
+        raise ValueError(f"Invalid Medallion bucket '{bucket}'. Expected one of {MEDALLION_BUCKETS}")
     s3 = get_s3_client()
     table = pa.Table.from_pandas(df, preserve_index=False)
     buf = io.BytesIO()
@@ -62,6 +66,15 @@ def read_parquet_from_layer(bucket: str, key: str) -> pd.DataFrame:
     obj = s3.get_object(Bucket=bucket, Key=key)
     buf = io.BytesIO(obj["Body"].read())
     return pq.read_table(buf).to_pandas()
+
+
+def read_all_parquet_in_prefix(bucket: str, prefix: str = "") -> pd.DataFrame:
+    """Read and concatenate all Parquet files under a prefix in a Medallion bucket."""
+    objs = [o for o in list_medallion_objects(bucket, prefix) if o["key"].endswith(".parquet")]
+    if not objs:
+        return pd.DataFrame()
+    frames = [read_parquet_from_layer(bucket, o["key"]) for o in objs]
+    return pd.concat(frames, ignore_index=True)
 
 
 def list_medallion_objects(bucket: str, prefix: str = "") -> list[dict[str, Any]]:

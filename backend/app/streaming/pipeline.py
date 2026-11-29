@@ -1,11 +1,11 @@
 """
-Real Apache Kafka (KRaft) Producer, Consumer, Deduplication, DLQ, and
-MinIO Bronze/Silver/Gold Medallion Pipeline.
+Real Apache Kafka (KRaft) Producer, Multi-Topic Consumer, Deduplication, DLQ,
+and MinIO Bronze -> Silver -> Gold Medallion Pipeline.
 """
 import json
 import logging
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 import jsonschema
@@ -16,30 +16,53 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.lakehouse.storage import ensure_medallion_buckets, write_parquet_to_layer
-from app.models import CustomerEvent, Product, Sale, Store
+from app.lakehouse.storage import (
+    BRONZE_BUCKET,
+    GOLD_BUCKET,
+    SILVER_BUCKET,
+    ensure_medallion_buckets,
+    read_all_parquet_in_prefix,
+    write_parquet_to_layer,
+)
+from app.models import CustomerEvent, RestockRequest, Sale
 from app.models.observability import (
     DataLineage,
     DataQualityCheck,
     DeadLetterEvent,
     PipelineRun,
 )
-from app.streaming.registry import register_schemas, validate_against_registry
+from app.streaming.registry import (
+    EVENT_TYPE_TO_ARTIFACT,
+    register_schemas,
+    validate_against_registry,
+)
 
 logger = logging.getLogger(__name__)
 
-CUSTOMER_TOPIC = "stockali.customer.events"
+SALES_TOPIC = "stockali.sales.events"
 INVENTORY_TOPIC = "stockali.inventory.events"
+CUSTOMER_TOPIC = "stockali.customer.events"
+RESTOCK_TOPIC = "stockali.restock.events"
+PICKUP_TOPIC = "stockali.pickup.events"
 DLQ_TOPIC = "stockali.events.dlq"
+
+DOMAIN_TOPICS = (
+    SALES_TOPIC,
+    INVENTORY_TOPIC,
+    CUSTOMER_TOPIC,
+    RESTOCK_TOPIC,
+    PICKUP_TOPIC,
+)
+ALL_TOPICS = DOMAIN_TOPICS + (DLQ_TOPIC,)
 
 
 def ensure_topics() -> list[str]:
-    """Create Kafka topics if they do not exist."""
+    """Create all 5 domain topics + DLQ topic in Apache Kafka if missing."""
     admin = AdminClient({"bootstrap.servers": settings.kafka_bootstrap_servers})
     existing = set(admin.list_topics(timeout=10).topics.keys())
     to_create = [
         NewTopic(t, num_partitions=3, replication_factor=1)
-        for t in (CUSTOMER_TOPIC, INVENTORY_TOPIC, DLQ_TOPIC)
+        for t in ALL_TOPICS
         if t not in existing
     ]
     if to_create:
@@ -50,18 +73,18 @@ def ensure_topics() -> list[str]:
                 logger.info("Created Kafka topic: %s", t)
             except Exception as exc:
                 logger.warning("Topic create %s: %s", t, exc)
-    return [CUSTOMER_TOPIC, INVENTORY_TOPIC, DLQ_TOPIC]
+    return list(ALL_TOPICS)
 
 
 def publish_events(
     events: list[dict[str, Any]],
     topic: str = CUSTOMER_TOPIC,
-    artifact_id: str = "customer-event-v1",
+    artifact_id: str | None = None,
     validate_before_send: bool = True,
 ) -> list[dict[str, Any]]:
     """
-    Publish events to Apache Kafka with idempotence enabled.
-    When validate_before_send=True, validates each payload against Apicurio Registry first.
+    Publish events to Apache Kafka with idempotence enabled and acks=all.
+    Validates each payload against Apicurio Registry when validate_before_send=True.
     """
     ensure_topics()
     if validate_before_send:
@@ -91,7 +114,10 @@ def publish_events(
 
     for ev in events:
         if validate_before_send:
-            validate_against_registry(artifact_id, ev)
+            art = artifact_id or EVENT_TYPE_TO_ARTIFACT.get(ev.get("event_type", ""), "")
+            if not art:
+                raise ValueError(f"Unknown event_type for schema validation: {ev.get('event_type')}")
+            validate_against_registry(art, ev)
         key = str(ev.get("event_id") or uuid.uuid4())
         producer.produce(
             topic=topic,
@@ -108,25 +134,25 @@ def publish_events(
 
 async def consume_and_persist_events(
     session: AsyncSession,
-    topic: str = CUSTOMER_TOPIC,
-    artifact_id: str = "customer-event-v1",
+    topics: list[str] | None = None,
     group_id: str = "stockali-bronze-consumer",
-    max_messages: int = 200,
-    timeout_s: float = 5.0,
+    max_messages: int = 300,
 ) -> dict[str, Any]:
     """
-    Consume events from Kafka (manual commit), validate against Apicurio schema,
-    deduplicate, write valid events to MinIO Bronze Parquet + PostgreSQL,
-    route invalid payloads to Kafka DLQ + dead_letter_events, and record lineage & DQ.
+    Consume events from Kafka domain topics (manual commit), validate against Apicurio
+    schemas, deduplicate by event_id, write Bronze Parquet partitioned by
+    event_date and event_type into stockali-bronze, route invalid payloads to DLQ,
+    and record PipelineRun + DataLineage + DataQualityCheck.
     """
     ensure_topics()
     register_schemas()
     ensure_medallion_buckets()
 
+    target_topics = topics or list(DOMAIN_TOPICS)
     run = PipelineRun(
         id=uuid.uuid4(),
-        pipeline_name="kafka_customer_events_to_bronze",
-        stage="streaming",
+        pipeline_name="kafka_domain_events_to_bronze",
+        stage="bronze",
         status="running",
     )
     session.add(run)
@@ -144,15 +170,13 @@ async def consume_and_persist_events(
 
     raw_messages = []
     try:
-        consumer.subscribe([topic])
+        consumer.subscribe(target_topics)
         idle_polls = 0
-        max_wait_loops = 20
         loops = 0
-        while len(raw_messages) < max_messages and loops < max_wait_loops:
+        while len(raw_messages) < max_messages and loops < 20:
             loops += 1
             msg = consumer.poll(timeout=1.0)
             if msg is None:
-                # Only count idle polls after partition assignment completes
                 if consumer.assignment():
                     idle_polls += 1
                 if idle_polls >= 4:
@@ -164,74 +188,58 @@ async def consume_and_persist_events(
             raw_messages.append(msg)
 
         records_in = len(raw_messages)
+        ingestion_ts = datetime.now(timezone.utc).isoformat()
         valid_rows: list[dict[str, Any]] = []
         dlq_count = 0
         duplicates_dropped = 0
-        seen_keys: set[tuple[str, str, str, str]] = set()
+
+        # Load existing event_ids from Bronze to enforce cross-batch idempotency
+        existing_bronze = read_all_parquet_in_prefix(BRONZE_BUCKET, "events/")
+        seen_event_ids: set[str] = (
+            set(existing_bronze["event_id"].astype(str).tolist())
+            if not existing_bronze.empty and "event_id" in existing_bronze.columns
+            else set()
+        )
 
         for msg in raw_messages:
             raw_val = msg.value().decode("utf-8", errors="replace")
             ev_key = msg.key().decode("utf-8") if msg.key() else None
             try:
-                payload = json.loads(raw_val)
-                validate_against_registry(artifact_id, payload)
+                envelope = json.loads(raw_val)
+                ev_type = envelope.get("event_type", "")
+                art_id = EVENT_TYPE_TO_ARTIFACT.get(ev_type)
+                if not art_id:
+                    raise ValueError(f"Unregistered event_type '{ev_type}'")
+                validate_against_registry(art_id, envelope)
 
-                dedup_key = (
-                    payload["session_id"],
-                    payload["product_id"],
-                    payload["event_type"],
-                    payload["event_date"],
-                )
-                if dedup_key in seen_keys:
+                ev_id = str(envelope["event_id"])
+                if ev_id in seen_event_ids:
                     duplicates_dropped += 1
                     continue
+                seen_event_ids.add(ev_id)
 
-                # Check DB for existing event on same (session, product, type, date)
-                ev_date_obj = date.fromisoformat(payload["event_date"])
-                prod_uuid = uuid.UUID(payload["product_id"])
-                store_uuid = uuid.UUID(payload["store_id"]) if payload.get("store_id") else None
-
-                existing = (
-                    await session.execute(
-                        select(CustomerEvent.id).where(
-                            CustomerEvent.session_id == payload["session_id"],
-                            CustomerEvent.product_id == prod_uuid,
-                            CustomerEvent.event_type == payload["event_type"],
-                            CustomerEvent.event_date == ev_date_obj,
-                        )
-                    )
-                ).scalar_one_or_none()
-                if existing is not None:
-                    duplicates_dropped += 1
-                    seen_keys.add(dedup_key)
-                    continue
-
-                seen_keys.add(dedup_key)
+                ev_ts = str(envelope["event_timestamp"])
+                ev_date = ev_ts[:10]
                 valid_rows.append(
                     {
-                        "event_id": payload["event_id"],
-                        "store_id": str(store_uuid) if store_uuid else None,
-                        "product_id": str(prod_uuid),
-                        "session_id": payload["session_id"],
-                        "event_type": payload["event_type"],
-                        "event_date": payload["event_date"],
-                        "is_synthetic": bool(payload["is_synthetic"]),
-                        "kafka_partition": msg.partition(),
-                        "kafka_offset": msg.offset(),
+                        "event_id": ev_id,
+                        "event_type": ev_type,
+                        "event_timestamp": ev_ts,
+                        "event_date": ev_date,
+                        "ingestion_timestamp": ingestion_ts,
+                        "store_id": envelope.get("store_id"),
+                        "product_id": envelope.get("product_id"),
+                        "event_source": envelope.get("event_source"),
+                        "schema_version": envelope.get("schema_version"),
+                        "source_metadata": json.dumps(
+                            {
+                                "topic": msg.topic(),
+                                "partition": msg.partition(),
+                                "offset": msg.offset(),
+                            }
+                        ),
+                        "raw_payload": raw_val,
                     }
-                )
-                session.add(
-                    CustomerEvent(
-                        id=uuid.uuid4(),
-                        store_id=store_uuid,
-                        product_id=prod_uuid,
-                        session_id=payload["session_id"],
-                        event_type=payload["event_type"],
-                        event_date=ev_date_obj,
-                        is_bot_suspected=False,
-                        is_deduplicated=True,
-                        is_synthetic=bool(payload["is_synthetic"]),
-                    )
                 )
             except (json.JSONDecodeError, jsonschema.ValidationError, ValueError, KeyError) as exc:
                 dlq_count += 1
@@ -250,39 +258,40 @@ async def consume_and_persist_events(
                         event_key=ev_key,
                         raw_payload=raw_val,
                         error_reason=err_msg,
-                        schema_version=artifact_id,
+                        schema_version="unknown",
                         replayed=False,
                     )
                 )
 
         dlq_producer.flush(timeout=10)
 
-        bronze_uri = None
+        bronze_uris: list[str] = []
         if valid_rows:
             df_bronze = pd.DataFrame(valid_rows)
-            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            bronze_key = f"events/date={today_str}/batch_{run.id}.parquet"
-            bronze_uri = write_parquet_to_layer("bronze", bronze_key, df_bronze)
-            session.add(
-                DataLineage(
-                    id=uuid.uuid4(),
-                    run_id=run.id,
-                    source_uri=f"kafka://{topic}",
-                    target_uri=bronze_uri,
-                    layer_from="kafka",
-                    layer_to="bronze",
-                    record_count=len(valid_rows),
+            for (ev_date, ev_type), grp in df_bronze.groupby(["event_date", "event_type"]):
+                safe_type = str(ev_type).replace(".", "_")
+                key = f"events/event_date={ev_date}/event_type={safe_type}/batch_{run.id}.parquet"
+                uri = write_parquet_to_layer(BRONZE_BUCKET, key, grp)
+                bronze_uris.append(uri)
+                session.add(
+                    DataLineage(
+                        id=uuid.uuid4(),
+                        run_id=run.id,
+                        source_uri=f"kafka://{'+'.join(target_topics)}",
+                        target_uri=uri,
+                        layer_from="kafka",
+                        layer_to="bronze",
+                        record_count=len(grp),
+                    )
                 )
-            )
 
-        # Data quality checks
         validity_rate = ((records_in - dlq_count) / records_in) if records_in > 0 else 1.0
         session.add(
             DataQualityCheck(
                 id=uuid.uuid4(),
                 run_id=run.id,
                 check_name="apicurio_schema_validity_rate",
-                dataset=topic,
+                dataset="stockali.domain.events",
                 layer="bronze",
                 passed=True,
                 metric_value=round(validity_rate, 4),
@@ -297,7 +306,7 @@ async def consume_and_persist_events(
         run.duplicates_dropped = duplicates_dropped
         run.dlq_count = dlq_count
         run.finished_at = datetime.now(timezone.utc)
-        run.metadata_json = json.dumps({"bronze_uri": bronze_uri, "group_id": group_id})
+        run.metadata_json = json.dumps({"bronze_uris": bronze_uris, "group_id": group_id})
 
         await session.commit()
 
@@ -310,33 +319,37 @@ async def consume_and_persist_events(
             "records_out": len(valid_rows),
             "duplicates_dropped": duplicates_dropped,
             "dlq_count": dlq_count,
-            "bronze_uri": bronze_uri,
+            "bronze_uris": bronze_uris,
         }
     except Exception as exc:
-        run.status = "failed"
-        run.error_message = str(exc)[:1000]
-        run.finished_at = datetime.now(timezone.utc)
-        await session.commit()
+        await session.rollback()
         raise
     finally:
         consumer.close()
 
 
-async def materialize_medallion_foundation(session: AsyncSession) -> dict[str, Any]:
+async def run_medallion_pipeline(session: AsyncSession) -> dict[str, Any]:
     """
-    Build reproducible Bronze -> Silver -> Gold Parquet foundation in MinIO
-    from existing PostgreSQL operational tables with full lineage & DQ checks.
+    Reproducible Bronze -> Silver -> Gold Parquet pipeline in MinIO:
+    1. Bronze: Historical operational sales snapshot + streamed Kafka events.
+    2. Silver: Schema-validated, UTC-normalized, identifier-standardized, deduplicated.
+    3. Gold: Idempotent analytical aggregates (never double-counted on reprocessing):
+       - daily_sales_by_store_product.parquet
+       - daily_inventory_changes_by_store_product.parquet
+       - daily_oos_searches.parquet
+       - daily_restock_requests.parquet
     """
     ensure_medallion_buckets()
     run = PipelineRun(
         id=uuid.uuid4(),
-        pipeline_name="medallion_foundation_sync",
+        pipeline_name="medallion_bronze_silver_gold",
         stage="gold",
         status="running",
     )
     session.add(run)
     await session.flush()
 
+    # ── 1. Bronze: Historical sales + Streamed Kafka Events ───────────────────
     sales_rows = (
         await session.execute(
             select(
@@ -364,36 +377,149 @@ async def materialize_medallion_foundation(session: AsyncSession) -> dict[str, A
             "is_synthetic",
         ],
     )
-    for col in ("store_id", "product_id"):
-        df_sales[col] = df_sales[col].astype(str)
+    df_sales["store_id"] = df_sales["store_id"].astype(str)
+    df_sales["product_id"] = df_sales["product_id"].astype(str)
     df_sales["sale_date"] = df_sales["sale_date"].astype(str)
     df_sales["revenue"] = df_sales["revenue"].astype(float)
     df_sales["price"] = df_sales["price"].astype(float)
 
-    bronze_uri = write_parquet_to_layer("bronze", "sales/synthetic_sales_raw.parquet", df_sales)
-
-    # Silver: validated, non-negative units, typed
-    df_silver = df_sales[df_sales["units_sold"] >= 0].drop_duplicates(
-        subset=["store_id", "product_id", "sale_date"]
+    bronze_sales_uri = write_parquet_to_layer(
+        BRONZE_BUCKET, "sales/operational_sales_raw.parquet", df_sales
     )
-    silver_uri = write_parquet_to_layer("silver", "sales/synthetic_sales_clean.parquet", df_silver)
 
-    # Gold: store-category daily revenue & units mart
-    prod_rows = (await session.execute(select(Product.id, Product.category))).all()
-    prod_df = pd.DataFrame(prod_rows, columns=["product_id", "category"])
-    prod_df["product_id"] = prod_df["product_id"].astype(str)
+    # Read streamed Bronze events
+    df_ev_bronze = read_all_parquet_in_prefix(BRONZE_BUCKET, "events/")
 
-    store_rows = (await session.execute(select(Store.id, Store.name, Store.region))).all()
-    store_df = pd.DataFrame(store_rows, columns=["store_id", "store_name", "region"])
-    store_df["store_id"] = store_df["store_id"].astype(str)
-
-    df_gold = (
-        df_silver.merge(prod_df, on="product_id", how="left")
-        .merge(store_df, on="store_id", how="left")
-        .groupby(["store_id", "store_name", "region", "category", "sale_date"], as_index=False)
-        .agg(total_units=("units_sold", "sum"), total_revenue=("revenue", "sum"))
+    # ── 2. Silver: Validate, normalize UTC timestamps, standardize IDs, dedup ─
+    df_sales_silver = (
+        df_sales[df_sales["units_sold"] >= 0]
+        .drop_duplicates(subset=["store_id", "product_id", "sale_date"])
+        .copy()
     )
-    gold_uri = write_parquet_to_layer("gold", "marts/store_category_daily.parquet", df_gold)
+    df_sales_silver["store_id"] = df_sales_silver["store_id"].str.lower().str.strip()
+    df_sales_silver["product_id"] = df_sales_silver["product_id"].str.lower().str.strip()
+    silver_sales_uri = write_parquet_to_layer(
+        SILVER_BUCKET, "sales/clean_sales.parquet", df_sales_silver
+    )
+
+    silver_ev_count = 0
+    silver_ev_dups = 0
+    if not df_ev_bronze.empty:
+        before_ev = len(df_ev_bronze)
+        df_ev_clean = df_ev_bronze.drop_duplicates(subset=["event_id"]).copy()
+        silver_ev_dups = before_ev - len(df_ev_clean)
+        # Parse UTC timestamp & unpack payload fields
+        df_ev_clean["event_timestamp_utc"] = pd.to_datetime(
+            df_ev_clean["event_timestamp"], utc=True, errors="coerce"
+        ).dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        df_ev_clean = df_ev_clean.dropna(subset=["event_timestamp_utc"])
+        df_ev_clean["store_id"] = df_ev_clean["store_id"].fillna("").astype(str).str.lower()
+        df_ev_clean["product_id"] = df_ev_clean["product_id"].fillna("").astype(str).str.lower()
+        silver_ev_count = len(df_ev_clean)
+        silver_ev_uri = write_parquet_to_layer(
+            SILVER_BUCKET, "events/clean_events.parquet", df_ev_clean
+        )
+        session.add(
+            DataLineage(
+                id=uuid.uuid4(),
+                run_id=run.id,
+                source_uri=f"s3://{BRONZE_BUCKET}/events/",
+                target_uri=silver_ev_uri,
+                layer_from="bronze",
+                layer_to="silver",
+                record_count=silver_ev_count,
+            )
+        )
+    else:
+        df_ev_clean = pd.DataFrame()
+
+    # ── 3. Gold: Idempotent Analytical Aggregates (overwrite key, no double count)
+    gold_daily_sales = (
+        df_sales_silver.groupby(["store_id", "product_id", "sale_date"], as_index=False)
+        .agg(
+            units_sold=("units_sold", "sum"),
+            revenue=("revenue", "sum"),
+            avg_price=("price", "mean"),
+        )
+    )
+    gold_sales_uri = write_parquet_to_layer(
+        GOLD_BUCKET, "aggregates/daily_sales_by_store_product.parquet", gold_daily_sales
+    )
+
+    # Daily inventory changes from Silver events
+    if not df_ev_clean.empty and (df_ev_clean["event_type"] == "inventory.updated").any():
+        inv_evs = df_ev_clean[df_ev_clean["event_type"] == "inventory.updated"].copy()
+        inv_evs["delta"] = inv_evs["raw_payload"].apply(
+            lambda x: int(json.loads(x)["payload"].get("quantity_delta", 0))
+        )
+        gold_inv = (
+            inv_evs.groupby(["store_id", "product_id", "event_date"], as_index=False)
+            .agg(net_stock_delta=("delta", "sum"), update_events=("event_id", "count"))
+        )
+    else:
+        gold_inv = pd.DataFrame(
+            columns=["store_id", "product_id", "event_date", "net_stock_delta", "update_events"]
+        )
+    gold_inv_uri = write_parquet_to_layer(
+        GOLD_BUCKET, "aggregates/daily_inventory_changes_by_store_product.parquet", gold_inv
+    )
+
+    # Daily OOS searches (combining operational customer_events table cleanly without double counting)
+    oos_rows = (
+        await session.execute(
+            select(
+                CustomerEvent.store_id,
+                CustomerEvent.product_id,
+                CustomerEvent.event_date,
+            ).where(
+                CustomerEvent.event_type == "oos_search",
+                CustomerEvent.is_bot_suspected.is_(False),
+            )
+        )
+    ).all()
+    if oos_rows:
+        df_oos = pd.DataFrame(oos_rows, columns=["store_id", "product_id", "event_date"])
+        df_oos["store_id"] = df_oos["store_id"].astype(str)
+        df_oos["product_id"] = df_oos["product_id"].astype(str)
+        df_oos["event_date"] = df_oos["event_date"].astype(str)
+        gold_oos = (
+            df_oos.groupby(["store_id", "product_id", "event_date"], as_index=False)
+            .size()
+            .rename(columns={"size": "oos_search_count"})
+        )
+    else:
+        gold_oos = pd.DataFrame(columns=["store_id", "product_id", "event_date", "oos_search_count"])
+    gold_oos_uri = write_parquet_to_layer(
+        GOLD_BUCKET, "aggregates/daily_oos_searches.parquet", gold_oos
+    )
+
+    # Daily restock requests
+    rr_rows = (
+        await session.execute(
+            select(
+                RestockRequest.store_id,
+                RestockRequest.product_id,
+                RestockRequest.created_at,
+            )
+        )
+    ).all()
+    if rr_rows:
+        df_rr = pd.DataFrame(rr_rows, columns=["store_id", "product_id", "created_at"])
+        df_rr["store_id"] = df_rr["store_id"].astype(str)
+        df_rr["product_id"] = df_rr["product_id"].astype(str)
+        df_rr["request_date"] = pd.to_datetime(df_rr["created_at"], utc=True).dt.strftime("%Y-%m-%d")
+        gold_rr = (
+            df_rr.groupby(["store_id", "product_id", "request_date"], as_index=False)
+            .size()
+            .rename(columns={"size": "restock_request_count"})
+        )
+    else:
+        gold_rr = pd.DataFrame(
+            columns=["store_id", "product_id", "request_date", "restock_request_count"]
+        )
+    gold_rr_uri = write_parquet_to_layer(
+        GOLD_BUCKET, "aggregates/daily_restock_requests.parquet", gold_rr
+    )
 
     session.add_all(
         [
@@ -401,7 +527,7 @@ async def materialize_medallion_foundation(session: AsyncSession) -> dict[str, A
                 id=uuid.uuid4(),
                 run_id=run.id,
                 source_uri="postgres://sales",
-                target_uri=bronze_uri,
+                target_uri=bronze_sales_uri,
                 layer_from="postgres",
                 layer_to="bronze",
                 record_count=len(df_sales),
@@ -409,50 +535,52 @@ async def materialize_medallion_foundation(session: AsyncSession) -> dict[str, A
             DataLineage(
                 id=uuid.uuid4(),
                 run_id=run.id,
-                source_uri=bronze_uri,
-                target_uri=silver_uri,
+                source_uri=bronze_sales_uri,
+                target_uri=silver_sales_uri,
                 layer_from="bronze",
                 layer_to="silver",
-                record_count=len(df_silver),
+                record_count=len(df_sales_silver),
             ),
             DataLineage(
                 id=uuid.uuid4(),
                 run_id=run.id,
-                source_uri=silver_uri,
-                target_uri=gold_uri,
+                source_uri=silver_sales_uri,
+                target_uri=gold_sales_uri,
                 layer_from="silver",
                 layer_to="gold",
-                record_count=len(df_gold),
+                record_count=len(gold_daily_sales),
             ),
             DataQualityCheck(
                 id=uuid.uuid4(),
                 run_id=run.id,
-                check_name="non_negative_units_sold",
+                check_name="silver_sales_non_negative",
                 dataset="sales",
                 layer="silver",
-                passed=bool((df_silver["units_sold"] >= 0).all()),
-                metric_value=float(len(df_silver)),
+                passed=bool((df_sales_silver["units_sold"] >= 0).all()),
+                metric_value=float(len(df_sales_silver)),
                 threshold=float(len(df_sales)),
-                details="Verified 0 negative sales rows in Silver layer.",
+                details="Validated non-negative units_sold and deduplicated store/product/date.",
             ),
         ]
     )
 
     run.status = "success"
-    run.records_in = len(df_sales)
-    run.records_out = len(df_gold)
-    run.duplicates_dropped = len(df_sales) - len(df_silver)
+    run.records_in = len(df_sales) + (len(df_ev_bronze) if not df_ev_bronze.empty else 0)
+    run.records_out = len(gold_daily_sales) + len(gold_inv) + len(gold_oos) + len(gold_rr)
+    run.duplicates_dropped = (len(df_sales) - len(df_sales_silver)) + silver_ev_dups
     run.finished_at = datetime.now(timezone.utc)
     await session.commit()
 
     return {
         "run_id": str(run.id),
-        "bronze_uri": bronze_uri,
-        "silver_uri": silver_uri,
-        "gold_uri": gold_uri,
-        "bronze_rows": len(df_sales),
-        "silver_rows": len(df_silver),
-        "gold_rows": len(df_gold),
+        "bronze_sales_rows": len(df_sales),
+        "silver_sales_rows": len(df_sales_silver),
+        "silver_event_rows": silver_ev_count,
+        "gold_daily_sales_rows": len(gold_daily_sales),
+        "gold_inventory_change_rows": len(gold_inv),
+        "gold_oos_search_rows": len(gold_oos),
+        "gold_restock_request_rows": len(gold_rr),
+        "gold_uris": [gold_sales_uri, gold_inv_uri, gold_oos_uri, gold_rr_uri],
     }
 
 
@@ -467,7 +595,7 @@ def get_kafka_topic_lag(group_id: str = "stockali-bronze-consumer") -> list[dict
     try:
         meta = consumer.list_topics(timeout=5)
         out = []
-        for tname in (CUSTOMER_TOPIC, INVENTORY_TOPIC, DLQ_TOPIC):
+        for tname in ALL_TOPICS:
             if tname not in meta.topics:
                 continue
             parts = [TopicPartition(tname, p) for p in meta.topics[tname].partitions.keys()]

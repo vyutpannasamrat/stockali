@@ -1,26 +1,24 @@
-"""V3 Data Engineering Observatory API endpoints."""
-import uuid
-from datetime import date
-
-from fastapi import APIRouter, Depends, HTTPException
+"""V3 Data Engineering Observatory & Outbox API endpoints."""
+from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import require_roles
-from app.lakehouse.storage import list_medallion_objects
-from app.models import Product, Store, User
+from app.lakehouse.storage import MEDALLION_BUCKETS, list_medallion_objects
+from app.models import User
 from app.models.observability import (
     DataLineage,
     DataQualityCheck,
     DeadLetterEvent,
+    OutboxEvent,
     PipelineRun,
 )
+from app.streaming.outbox import flush_outbox
 from app.streaming.pipeline import (
     consume_and_persist_events,
     get_kafka_topic_lag,
-    materialize_medallion_foundation,
-    publish_events,
+    run_medallion_pipeline,
 )
 from app.streaming.registry import list_registered_artifacts
 
@@ -29,22 +27,20 @@ router = APIRouter()
 
 @router.get("/status")
 async def get_observability_status(db: AsyncSession = Depends(get_db)):
-    """Return live MinIO, Kafka, Apicurio Registry, PipelineRun, DQ, Lineage, and DLQ status."""
-    # MinIO check
+    """Return live MinIO, Kafka, Apicurio Registry, Outbox, PipelineRun, DQ, Lineage, and DLQ status."""
     minio_status: dict = {"connected": False, "buckets": {}}
     try:
-        for b in ("bronze", "silver", "gold"):
+        for b in MEDALLION_BUCKETS:
             objs = list_medallion_objects(b)
             minio_status["buckets"][b] = {
                 "object_count": len(objs),
                 "total_bytes": sum(o["size_bytes"] for o in objs),
-                "sample_keys": [o["key"] for o in objs[:5]],
+                "sample_keys": [o["key"] for o in objs[:6]],
             }
         minio_status["connected"] = True
     except Exception as exc:
         minio_status["error"] = str(exc)
 
-    # Kafka check
     kafka_status: dict = {"connected": False, "partitions": []}
     try:
         kafka_status["partitions"] = get_kafka_topic_lag()
@@ -52,13 +48,17 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
     except Exception as exc:
         kafka_status["error"] = str(exc)
 
-    # Apicurio check
     apicurio_status: dict = {"connected": False, "artifacts": []}
     try:
         apicurio_status["artifacts"] = list_registered_artifacts()
         apicurio_status["connected"] = True
     except Exception as exc:
         apicurio_status["error"] = str(exc)
+
+    outbox_rows = (
+        await db.execute(select(OutboxEvent.status, func.count(OutboxEvent.id)).group_by(OutboxEvent.status))
+    ).all()
+    outbox_counts = {s: int(c) for s, c in outbox_rows}
 
     runs = (
         await db.execute(select(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(15))
@@ -77,6 +77,7 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
         "minio": minio_status,
         "kafka": kafka_status,
         "apicurio": apicurio_status,
+        "outbox": outbox_counts,
         "dlq_total": dlq_count,
         "recent_runs": [
             {
@@ -120,37 +121,21 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
     }
 
 
-@router.post("/medallion/sync")
-async def sync_medallion_foundation(
+@router.post("/outbox/flush")
+async def trigger_outbox_flush(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
-    """Materialize Bronze -> Silver -> Gold Parquet foundation in MinIO."""
-    return await materialize_medallion_foundation(db)
+    """Flush pending/failed transactional outbox events to Apache Kafka."""
+    return await flush_outbox(db, limit=200)
 
 
-@router.post("/streaming/test-cycle")
-async def run_streaming_test_cycle(
+@router.post("/medallion/run")
+async def trigger_medallion_pipeline(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
-    """Publish a live synthetic event to Kafka, consume it, and persist to MinIO Bronze + Postgres."""
-    store = (await db.execute(select(Store).limit(1))).scalar_one_or_none()
-    prod = (await db.execute(select(Product).limit(1))).scalar_one_or_none()
-    if not store or not prod:
-        raise HTTPException(status_code=400, detail="Seed database first")
-
-    ev_id = str(uuid.uuid4())
-    ev = {
-        "event_id": ev_id,
-        "store_id": str(store.id),
-        "product_id": str(prod.id),
-        "session_id": f"kafka_live_{ev_id[:8]}",
-        "event_type": "oos_search",
-        "event_date": date.today().isoformat(),
-        "is_synthetic": True,
-        "schema_version": "1.0.0",
-    }
-    receipts = publish_events([ev])
-    consumed = await consume_and_persist_events(db, max_messages=50)
-    return {"published": receipts, "consumed": consumed}
+    """Consume Kafka domain events to Bronze and run Bronze -> Silver -> Gold Parquet pipeline."""
+    consumed = await consume_and_persist_events(db, max_messages=300)
+    medallion = await run_medallion_pipeline(db)
+    return {"consumed": consumed, "medallion": medallion}

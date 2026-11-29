@@ -2,7 +2,7 @@
 import uuid
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,8 @@ from app.schemas.sales import (
     RestockRequestCreate,
     RestockRequestResponse,
 )
+from app.streaming.outbox import enqueue_outbox_event, try_flush_outbox_background
+from app.streaming.pipeline import CUSTOMER_TOPIC, PICKUP_TOPIC, RESTOCK_TOPIC
 
 router = APIRouter()
 
@@ -22,12 +24,14 @@ router = APIRouter()
 @router.post("/events", response_model=CustomerEventResponse, status_code=status.HTTP_201_CREATED)
 async def record_customer_event(
     payload: CustomerEventCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User | None = Depends(get_current_user_optional),
 ):
     """
     Record a customer interaction event (view, search, oos_search, notify_me, unavailable_pickup).
-    Deduplicates identical (session_id, product_id, event_type, event_date) events.
+    Deduplicates identical (session_id, product_id, event_type, event_date) events and
+    atomically enqueues an outbox event for Kafka + Apicurio streaming.
     """
     ev_date = payload.event_date or date.today()
     existing = (
@@ -65,8 +69,64 @@ async def record_customer_event(
         is_synthetic=True,
     )
     db.add(ev)
+    await db.flush()
+
+    if payload.event_type == "oos_search":
+        enqueue_outbox_event(
+            db,
+            topic=CUSTOMER_TOPIC,
+            artifact_id="oos-search-v1",
+            event_type="customer.oos_search",
+            aggregate_type="customer_event",
+            aggregate_id=str(ev.id),
+            store_id=payload.store_id,
+            product_id=payload.product_id,
+            payload={
+                "session_id": payload.session_id,
+                "event_date": ev_date.isoformat(),
+                "is_synthetic": True,
+            },
+        )
+    elif payload.event_type == "unavailable_pickup":
+        enqueue_outbox_event(
+            db,
+            topic=PICKUP_TOPIC,
+            artifact_id="pickup-request-v1",
+            event_type="pickup.unavailable",
+            aggregate_type="customer_event",
+            aggregate_id=str(ev.id),
+            store_id=payload.store_id,
+            product_id=payload.product_id,
+            payload={
+                "session_id": payload.session_id,
+                "event_date": ev_date.isoformat(),
+                "status": "unavailable",
+                "is_synthetic": True,
+            },
+        )
+    else:
+        ev_type_str = "customer.view" if payload.event_type == "view" else "customer.search"
+        enqueue_outbox_event(
+            db,
+            topic=CUSTOMER_TOPIC,
+            artifact_id="customer-search-v1",
+            event_type=ev_type_str,
+            aggregate_type="customer_event",
+            aggregate_id=str(ev.id),
+            store_id=payload.store_id,
+            product_id=payload.product_id,
+            payload={
+                "session_id": payload.session_id,
+                "query": None,
+                "category": None,
+                "result_count": 1,
+                "is_synthetic": True,
+            },
+        )
+
     await db.commit()
     await db.refresh(ev)
+    background_tasks.add_task(try_flush_outbox_background)
     return CustomerEventResponse.model_validate(ev)
 
 
@@ -77,10 +137,11 @@ async def record_customer_event(
 )
 async def create_restock_request(
     payload: RestockRequestCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User | None = Depends(get_current_user_optional),
 ):
-    """Submit a customer notify-me / restock request and log a notify_me signal."""
+    """Submit a customer notify-me / restock request and atomically enqueue outbox event."""
     store = (await db.execute(select(Store).where(Store.id == payload.store_id))).scalar_one_or_none()
     prod = (await db.execute(select(Product).where(Product.id == payload.product_id))).scalar_one_or_none()
     if not store or not prod:
@@ -109,8 +170,27 @@ async def create_restock_request(
         is_synthetic=True,
     )
     db.add(ev)
+    await db.flush()
+
+    enqueue_outbox_event(
+        db,
+        topic=RESTOCK_TOPIC,
+        artifact_id="restock-request-v1",
+        event_type="restock.requested",
+        aggregate_type="restock_request",
+        aggregate_id=str(req.id),
+        store_id=payload.store_id,
+        product_id=payload.product_id,
+        payload={
+            "request_id": str(req.id),
+            "session_id": req.session_id,
+            "status": "open",
+            "is_synthetic": True,
+        },
+    )
     await db.commit()
     await db.refresh(req)
+    background_tasks.add_task(try_flush_outbox_background)
 
     resp = RestockRequestResponse.model_validate(req)
     resp.store_name = store.name

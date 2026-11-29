@@ -11,6 +11,7 @@ from app.models.observability import (
     DataQualityCheck,
     DeadLetterEvent,
     DataLineage,
+    OutboxEvent,
 )
 
 __all__ = [
@@ -29,4 +30,5 @@ __all__ = [
     "DataQualityCheck",
     "DeadLetterEvent",
     "DataLineage",
+    "OutboxEvent",
 ]
