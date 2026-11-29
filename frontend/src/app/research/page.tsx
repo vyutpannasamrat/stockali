@@ -177,6 +177,51 @@ export default function ResearchPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Kaggle M5 Real-World Benchmark (F0 Only) */}
+          {data.m5_experiments && data.m5_experiments.length > 0 && (
+            <div className="bg-white rounded-xl border border-emerald-200 overflow-x-auto">
+              <div className="px-5 py-4 bg-emerald-50/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-slate-900">
+                    Real-World Benchmark: Kaggle M5 Retail Sales (F0 Only)
+                  </h2>
+                  <p className="text-xs text-slate-600">{data.m5_note}</p>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-semibold border border-emerald-300">
+                  REAL M5 DATA (is_synthetic=false)
+                </span>
+              </div>
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3">Dataset</th>
+                    <th className="px-4 py-3">Tier</th>
+                    <th className="px-4 py-3">Model</th>
+                    <th className="px-4 py-3 text-right">Series</th>
+                    <th className="px-4 py-3 text-right">WAPE (%)</th>
+                    <th className="px-4 py-3 text-right">95% Bootstrap CI</th>
+                    <th className="px-4 py-3 text-right">MASE</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.m5_experiments.map((e: any) => (
+                    <tr key={e.id}>
+                      <td className="px-4 py-2.5 text-xs font-medium text-emerald-800">Kaggle M5</td>
+                      <td className="px-4 py-2.5 font-semibold text-blue-700">{e.model_tier}</td>
+                      <td className="px-4 py-2.5 font-mono text-xs">{e.model_name}</td>
+                      <td className="px-4 py-2.5 text-right">{e.n_series}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold">{e.wape.toFixed(2)}%</td>
+                      <td className="px-4 py-2.5 text-right text-xs text-slate-500">
+                        {e.ci_lower !== null ? `[${e.ci_lower.toFixed(2)}, ${e.ci_upper.toFixed(2)}]` : "—"}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">{e.mase.toFixed(3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </AppShell>

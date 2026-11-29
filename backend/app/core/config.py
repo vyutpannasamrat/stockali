@@ -3,11 +3,11 @@ from typing import List
 
 
 class Settings(BaseSettings):
-    # Database
-    database_url: str = "postgresql+asyncpg://stockali:stockali_dev_password@db:5432/stockali"
+    # Database (loaded from .env; no password hardcoded in source)
+    database_url: str = "postgresql+asyncpg://localhost:5432/stockali"
 
-    # Security
-    secret_key: str = "change_me"
+    # Security (loaded from .env)
+    secret_key: str = ""
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 

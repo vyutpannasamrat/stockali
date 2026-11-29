@@ -37,6 +37,7 @@ services:
       RANDOM_SEED: ${RANDOM_SEED}
     volumes:
       - ./backend:/app
+      - ./data:/data:ro
     ports:
       - "8000:8000"
     depends_on:

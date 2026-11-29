@@ -139,11 +139,23 @@ async def compare_tiers(db: AsyncSession = Depends(get_db)):
     ).scalars().all()
 
     experiments = [ModelExperimentResponse.model_validate(r) for r in rows]
+    synthetic_experiments = [e for e in experiments if e.is_synthetic]
+    m5_experiments = [e for e in experiments if not e.is_synthetic]
+
     f2_vs_f0_plus = []
     for mname in ("xgboost", "lgbm"):
-        f0p = next((e for e in experiments if e.model_name == mname and e.model_tier == "F0+"), None)
-        f2 = next((e for e in experiments if e.model_name == mname and e.model_tier == "F2"), None)
-        f3 = next((e for e in experiments if e.model_name == mname and e.model_tier == "F3"), None)
+        f0p = next(
+            (e for e in synthetic_experiments if e.model_name == mname and e.model_tier == "F0+"),
+            None,
+        )
+        f2 = next(
+            (e for e in synthetic_experiments if e.model_name == mname and e.model_tier == "F2"),
+            None,
+        )
+        f3 = next(
+            (e for e in synthetic_experiments if e.model_name == mname and e.model_tier == "F3"),
+            None,
+        )
         if f0p and f2:
             f2_vs_f0_plus.append(
                 {
@@ -158,8 +170,13 @@ async def compare_tiers(db: AsyncSession = Depends(get_db)):
             )
 
     return {
-        "experiments": experiments,
+        "experiments": synthetic_experiments,
+        "m5_experiments": m5_experiments,
         "f2_vs_f0_plus_summary": f2_vs_f0_plus,
         "disclaimer": RESEARCH_DISCLAIMER,
+        "m5_note": (
+            "[REAL M5 DATA] Kaggle M5 Forecasting Accuracy (historical sales, prices, calendar only). "
+            "M5 does not contain stockout logs or customer search/notify-me signals."
+        ),
         "data_note": "[SYNTHETIC]",
     }
