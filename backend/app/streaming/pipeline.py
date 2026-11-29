@@ -173,7 +173,7 @@ async def consume_and_persist_events(
         consumer.subscribe(target_topics)
         idle_polls = 0
         loops = 0
-        while len(raw_messages) < max_messages and loops < 20:
+        while len(raw_messages) < max_messages and loops < (max_messages + 20):
             loops += 1
             msg = consumer.poll(timeout=1.0)
             if msg is None:
