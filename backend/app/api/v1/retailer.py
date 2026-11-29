@@ -1,0 +1,831 @@
+"""B2B Retailer Portal API: Verification, Staff, Batches/Expiry/FEFO, Movements, Pricing, Restock Categories, Discounts, Highlights, Pickups & Performance."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.security import require_roles
+from app.models import (
+    CustomerEvent,
+    Product,
+    ReplenishmentRecommendation,
+    RestockRequest,
+    Sale,
+    Store,
+    StoreProduct,
+    User,
+)
+from app.models.platform_v3 import (
+    AuditLog,
+    CustomRestockCategory,
+    DiscountRecommendation,
+    InventoryBatch,
+    Notification,
+    PickupRequest,
+    PickupRequestItem,
+    PriceRecord,
+    RestockRecord,
+    StockMovement,
+    StoreHighlight,
+    StoreStaff,
+    StoreVerification,
+)
+from app.streaming.outbox import enqueue_outbox_event, flush_outbox
+from app.streaming.pipeline import INVENTORY_TOPIC
+
+router = APIRouter()
+
+
+class DocSubmitBody(BaseModel):
+    store_id: uuid.UUID
+    doc_type: str
+    doc_ref: str
+    opening_hours: str | None = None
+    contact_phone: str | None = None
+    pickup_policies: str | None = None
+
+
+class StaffInviteBody(BaseModel):
+    store_id: uuid.UUID
+    staff_name: str
+    staff_email: str
+    role: str = "inventory_clerk"
+    permissions: list[str] = ["inventory", "pickups"]
+
+
+class BatchCreateBody(BaseModel):
+    store_id: uuid.UUID
+    product_id: uuid.UUID
+    batch_code: str
+    quantity: int = Field(ge=0)
+    received_date: date
+    expiry_date: date | None = None
+    best_before_date: date | None = None
+
+
+class StockMovementBody(BaseModel):
+    store_id: uuid.UUID
+    product_id: uuid.UUID
+    movement_type: str = Field(pattern="^(received|sale|damaged|missing|expired|return|adjustment|reserved)$")
+    quantity_delta: int
+    reason: str
+
+
+class PriceUpdateBody(BaseModel):
+    selling_price: float = Field(gt=0)
+    purchase_cost: float = Field(gt=0)
+    min_acceptable_price: float = Field(gt=0)
+    discount_pct: float = Field(default=0.0, ge=0.0, le=80.0)
+    is_published: bool = True
+
+
+class RestockCategoryBody(BaseModel):
+    store_id: uuid.UUID
+    name: str
+    preferred_interval_days: int = Field(ge=1, le=180)
+    supplier_name: str
+    supplier_lead_time_days: int = Field(ge=1, le=60)
+    assigned_product_ids: list[str] = []
+
+
+class RestockRecordBody(BaseModel):
+    store_id: uuid.UUID
+    product_id: uuid.UUID
+    ordered_qty: int = Field(ge=1)
+    planned_restock_date: date
+    supplier_confirmed: bool = False
+    decision: str = Field(default="accepted", pattern="^(accepted|adjusted|dismissed)$")
+    outcome_notes: str | None = None
+
+
+class DecisionBody(BaseModel):
+    decision: str  # approved | adjusted | rejected
+    adjusted_discount_pct: float | None = None
+    publish: bool = False
+
+
+class PickupStatusBody(BaseModel):
+    status: str = Field(pattern="^(accepted|declined|packing|ready|collected|cancelled|expired)$")
+    shopkeeper_notes: str | None = None
+    item_updates: list[dict] | None = None  # [{item_id, confirmed_qty, item_status, proposed_substitution}]
+
+
+class CsvImportBody(BaseModel):
+    csv_text: str
+
+
+@router.get("/verification")
+async def get_retailer_verifications(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(select(StoreVerification, Store).join(Store, StoreVerification.store_id == Store.id))
+    ).all()
+    return [
+        {
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "business_category": sv.business_category,
+            "opening_hours": sv.opening_hours,
+            "contact_phone": sv.contact_phone,
+            "pickup_policies": sv.pickup_policies,
+            "status": sv.status,
+            "verification_badge_note": sv.verification_badge_note,
+            "documents": json.loads(sv.documents_json or "[]"),
+            "history": json.loads(sv.history_json or "[]"),
+        }
+        for sv, st in rows
+    ]
+
+
+@router.post("/verification/documents")
+async def submit_verification_doc(
+    body: DocSubmitBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    sv = (await db.execute(select(StoreVerification).where(StoreVerification.store_id == body.store_id))).scalar_one_or_none()
+    if not sv:
+        sv = StoreVerification(store_id=body.store_id, status="pending")
+        db.add(sv)
+        await db.flush()
+    docs = json.loads(sv.documents_json or "[]")
+    docs.append({"doc_type": body.doc_type, "doc_ref": body.doc_ref, "verified": False})
+    sv.documents_json = json.dumps(docs)
+    if body.opening_hours:
+        sv.opening_hours = body.opening_hours
+    if body.contact_phone:
+        sv.contact_phone = body.contact_phone
+    if body.pickup_policies:
+        sv.pickup_policies = body.pickup_policies
+    await db.commit()
+    return {"store_id": str(body.store_id), "documents_count": len(docs), "status": sv.status}
+
+
+@router.get("/staff")
+async def list_store_staff(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(select(StoreStaff, Store).join(Store, StoreStaff.store_id == Store.id))).all()
+    return [
+        {
+            "id": str(s.id),
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "staff_name": s.staff_name,
+            "staff_email": s.staff_email,
+            "role": s.role,
+            "permissions": json.loads(s.permissions_json or "[]"),
+            "status": s.status,
+        }
+        for s, st in rows
+    ]
+
+
+@router.post("/staff", status_code=status.HTTP_201_CREATED)
+async def invite_store_staff(
+    body: StaffInviteBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    st_row = StoreStaff(
+        store_id=body.store_id,
+        staff_name=body.staff_name,
+        staff_email=body.staff_email,
+        role=body.role,
+        permissions_json=json.dumps(body.permissions),
+    )
+    db.add(st_row)
+    await db.commit()
+    return {"id": str(st_row.id), "status": st_row.status}
+
+
+@router.get("/batches")
+async def list_batches(
+    store_id: uuid.UUID | None = None,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = (
+        select(InventoryBatch, Store, Product)
+        .join(Store, InventoryBatch.store_id == Store.id)
+        .join(Product, InventoryBatch.product_id == Product.id)
+        .order_by(InventoryBatch.expiry_date.asc().nullslast())
+    )
+    if store_id:
+        stmt = stmt.where(InventoryBatch.store_id == store_id)
+    rows = (await db.execute(stmt)).all()
+    today = date.today()
+    return [
+        {
+            "id": str(b.id),
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "product_id": str(p.id),
+            "product_name": p.name,
+            "batch_code": b.batch_code,
+            "quantity": b.quantity,
+            "received_date": b.received_date.isoformat(),
+            "expiry_date": b.expiry_date.isoformat() if b.expiry_date else None,
+            "best_before_date": b.best_before_date.isoformat() if b.best_before_date else None,
+            "status": b.status,
+            "days_to_expiry": (b.expiry_date - today).days if b.expiry_date else None,
+            "fefo_priority": bool(b.expiry_date and (b.expiry_date - today).days <= 14 and b.status != "expired"),
+            "is_synthetic": b.is_synthetic,
+        }
+        for b, st, p in rows
+    ]
+
+
+@router.post("/batches", status_code=status.HTTP_201_CREATED)
+async def create_batch(
+    body: BatchCreateBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    today = date.today()
+    b_status = "sellable"
+    if body.expiry_date:
+        days = (body.expiry_date - today).days
+        if days < 0:
+            b_status = "expired"
+        elif days <= 7:
+            b_status = "near_expiry"
+    batch = InventoryBatch(
+        store_id=body.store_id,
+        product_id=body.product_id,
+        batch_code=body.batch_code,
+        quantity=body.quantity,
+        received_date=body.received_date,
+        expiry_date=body.expiry_date,
+        best_before_date=body.best_before_date,
+        status=b_status,
+        is_synthetic=False,
+    )
+    db.add(batch)
+    await db.commit()
+    return {"id": str(batch.id), "status": batch.status}
+
+
+@router.get("/movements")
+async def list_stock_movements(
+    store_id: uuid.UUID | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = (
+        select(StockMovement, Store, Product)
+        .join(Store, StockMovement.store_id == Store.id)
+        .join(Product, StockMovement.product_id == Product.id)
+        .order_by(StockMovement.created_at.desc())
+        .limit(limit)
+    )
+    if store_id:
+        stmt = stmt.where(StockMovement.store_id == store_id)
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": str(m.id),
+            "store_name": st.name,
+            "product_name": p.name,
+            "movement_type": m.movement_type,
+            "quantity_delta": m.quantity_delta,
+            "reason": m.reason,
+            "created_by": m.created_by,
+            "created_at": m.created_at.isoformat(),
+        }
+        for m, st, p in rows
+    ]
+
+
+@router.post("/movements", status_code=status.HTTP_201_CREATED)
+async def record_stock_movement(
+    body: StockMovementBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    sp = (
+        await db.execute(
+            select(StoreProduct).where(StoreProduct.store_id == body.store_id, StoreProduct.product_id == body.product_id)
+        )
+    ).scalar_one_or_none()
+    if not sp:
+        raise HTTPException(status_code=404, detail="Store-product listing not found")
+
+    if body.movement_type in ("sale", "damaged", "missing", "expired", "reserved") and body.quantity_delta > 0:
+        delta = -body.quantity_delta
+    else:
+        delta = body.quantity_delta
+    new_stock = max(0, sp.current_stock + delta)
+    sp.current_stock = new_stock
+
+    mv = StockMovement(
+        store_id=body.store_id,
+        product_id=body.product_id,
+        movement_type=body.movement_type,
+        quantity_delta=delta,
+        reason=body.reason,
+        created_by=current_user.username,
+    )
+    db.add(mv)
+    enqueue_outbox_event(
+        db,
+        topic=INVENTORY_TOPIC,
+        artifact_id="inventory-event-v1",
+        event_type="inventory.updated",
+        aggregate_type="store_product",
+        aggregate_id=str(sp.id),
+        store_id=str(body.store_id),
+        product_id=str(body.product_id),
+        event_source="retailer_stock_movement",
+        payload={"current_stock": new_stock, "reorder_point": sp.reorder_point, "stock_out": new_stock == 0},
+    )
+    await db.commit()
+    return {"id": str(mv.id), "new_stock": new_stock, "quantity_delta": delta}
+
+
+@router.post("/inventory/{store_id}/{product_id}/reconfirm")
+async def reconfirm_inventory(
+    store_id: uuid.UUID,
+    product_id: uuid.UUID,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    sp = (
+        await db.execute(select(StoreProduct).where(StoreProduct.store_id == store_id, StoreProduct.product_id == product_id))
+    ).scalar_one_or_none()
+    if not sp:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    sp.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"store_id": str(store_id), "product_id": str(product_id), "reconfirmed_at": sp.updated_at.isoformat()}
+
+
+@router.get("/prices")
+async def list_prices(
+    store_id: uuid.UUID | None = None,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = (
+        select(PriceRecord, Store, Product)
+        .join(Store, PriceRecord.store_id == Store.id)
+        .join(Product, PriceRecord.product_id == Product.id)
+        .order_by(Store.name, Product.name)
+    )
+    if store_id:
+        stmt = stmt.where(PriceRecord.store_id == store_id)
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": str(pr.id),
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "product_id": str(p.id),
+            "product_name": p.name,
+            "selling_price": float(pr.selling_price),
+            "purchase_cost": float(pr.purchase_cost),
+            "min_acceptable_price": float(pr.min_acceptable_price),
+            "discount_pct": pr.discount_pct,
+            "is_published": pr.is_published,
+            "margin_warning": float(pr.selling_price) * (1 - pr.discount_pct / 100.0) < float(pr.min_acceptable_price),
+            "updated_at": pr.updated_at.isoformat(),
+        }
+        for pr, st, p in rows
+    ]
+
+
+@router.put("/prices/{store_id}/{product_id}")
+async def update_price_record(
+    store_id: uuid.UUID,
+    product_id: uuid.UUID,
+    body: PriceUpdateBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    pr = (
+        await db.execute(select(PriceRecord).where(PriceRecord.store_id == store_id, PriceRecord.product_id == product_id))
+    ).scalar_one_or_none()
+    if not pr:
+        pr = PriceRecord(
+            store_id=store_id,
+            product_id=product_id,
+            selling_price=Decimal(str(body.selling_price)),
+            purchase_cost=Decimal(str(body.purchase_cost)),
+            min_acceptable_price=Decimal(str(body.min_acceptable_price)),
+            discount_pct=body.discount_pct,
+            is_published=body.is_published,
+        )
+        db.add(pr)
+    else:
+        pr.selling_price = Decimal(str(body.selling_price))
+        pr.purchase_cost = Decimal(str(body.purchase_cost))
+        pr.min_acceptable_price = Decimal(str(body.min_acceptable_price))
+        pr.discount_pct = body.discount_pct
+        pr.is_published = body.is_published
+        pr.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"status": "updated", "selling_price": body.selling_price, "discount_pct": body.discount_pct}
+
+
+@router.get("/restock-categories")
+async def list_restock_categories(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(select(CustomRestockCategory, Store).join(Store, CustomRestockCategory.store_id == Store.id))).all()
+    return [
+        {
+            "id": str(c.id),
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "name": c.name,
+            "preferred_interval_days": c.preferred_interval_days,
+            "supplier_name": c.supplier_name,
+            "supplier_lead_time_days": c.supplier_lead_time_days,
+            "reminder_enabled": c.reminder_enabled,
+            "assigned_product_ids": json.loads(c.assigned_product_ids_json or "[]"),
+        }
+        for c, st in rows
+    ]
+
+
+@router.post("/restock-categories", status_code=status.HTTP_201_CREATED)
+async def create_restock_category(
+    body: RestockCategoryBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    c = CustomRestockCategory(
+        store_id=body.store_id,
+        name=body.name,
+        preferred_interval_days=body.preferred_interval_days,
+        supplier_name=body.supplier_name,
+        supplier_lead_time_days=body.supplier_lead_time_days,
+        assigned_product_ids_json=json.dumps(body.assigned_product_ids),
+    )
+    db.add(c)
+    await db.commit()
+    return {"id": str(c.id), "name": c.name}
+
+
+@router.get("/restock-records")
+async def list_restock_records(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(RestockRecord, Store, Product)
+            .join(Store, RestockRecord.store_id == Store.id)
+            .join(Product, RestockRecord.product_id == Product.id)
+            .order_by(RestockRecord.created_at.desc())
+        )
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "store_name": st.name,
+            "product_name": p.name,
+            "ordered_qty": r.ordered_qty,
+            "planned_restock_date": r.planned_restock_date.isoformat(),
+            "actual_restock_date": r.actual_restock_date.isoformat() if r.actual_restock_date else None,
+            "supplier_confirmed": r.supplier_confirmed,
+            "decision": r.decision,
+            "outcome_notes": r.outcome_notes,
+        }
+        for r, st, p in rows
+    ]
+
+
+@router.post("/restock-records", status_code=status.HTTP_201_CREATED)
+async def create_restock_record(
+    body: RestockRecordBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rec = RestockRecord(
+        store_id=body.store_id,
+        product_id=body.product_id,
+        ordered_qty=body.ordered_qty,
+        planned_restock_date=body.planned_restock_date,
+        supplier_confirmed=body.supplier_confirmed,
+        decision=body.decision,
+        outcome_notes=body.outcome_notes,
+    )
+    db.add(rec)
+    await db.commit()
+    return {"id": str(rec.id), "decision": rec.decision}
+
+
+@router.get("/discounts")
+async def list_discount_recommendations(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(DiscountRecommendation, Store, Product)
+            .join(Store, DiscountRecommendation.store_id == Store.id)
+            .join(Product, DiscountRecommendation.product_id == Product.id)
+            .order_by(DiscountRecommendation.created_at.desc())
+        )
+    ).all()
+    return [
+        {
+            "id": str(d.id),
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "product_id": str(p.id),
+            "product_name": p.name,
+            "current_price": float(d.current_price),
+            "purchase_cost": float(d.purchase_cost),
+            "recommended_discount_pct": d.recommended_discount_pct,
+            "expected_revenue": d.expected_revenue,
+            "expected_margin_pct": d.expected_margin_pct,
+            "decision_action": d.decision_action,
+            "reasoning": d.reasoning,
+            "status": d.status,
+            "is_published": d.is_published,
+        }
+        for d, st, p in rows
+    ]
+
+
+@router.post("/discounts/{rec_id}/decision")
+async def decide_discount_recommendation(
+    rec_id: uuid.UUID,
+    body: DecisionBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    d = (await db.execute(select(DiscountRecommendation).where(DiscountRecommendation.id == rec_id))).scalar_one_or_none()
+    if not d:
+        raise HTTPException(status_code=404, detail="Discount recommendation not found")
+    if body.adjusted_discount_pct is not None:
+        d.recommended_discount_pct = body.adjusted_discount_pct
+    d.status = body.decision
+    d.is_published = bool(body.publish and body.decision in ("approved", "adjusted"))
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action=f"discount_recommendation_{body.decision}",
+            target_type="discount_recommendation",
+            target_id=str(rec_id),
+            details_json=json.dumps({"discount_pct": d.recommended_discount_pct, "published": d.is_published}),
+        )
+    )
+    await db.commit()
+    return {"id": str(d.id), "status": d.status, "is_published": d.is_published}
+
+
+@router.get("/highlights")
+async def list_retailer_highlights(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(StoreHighlight, Store, Product)
+            .join(Store, StoreHighlight.store_id == Store.id)
+            .join(Product, StoreHighlight.product_id == Product.id)
+        )
+    ).all()
+    return [
+        {
+            "id": str(h.id),
+            "store_name": st.name,
+            "product_name": p.name,
+            "highlight_type": h.highlight_type,
+            "reason": h.reason,
+            "is_sponsored": h.is_sponsored,
+            "is_pinned": h.is_pinned,
+            "status": h.status,
+        }
+        for h, st, p in rows
+    ]
+
+
+@router.post("/highlights/{hl_id}/decision")
+async def decide_store_highlight(
+    hl_id: uuid.UUID,
+    body: DecisionBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    h = (await db.execute(select(StoreHighlight).where(StoreHighlight.id == hl_id))).scalar_one_or_none()
+    if not h:
+        raise HTTPException(status_code=404, detail="Store highlight not found")
+    h.status = "approved" if body.decision == "approved" else "rejected"
+    h.is_pinned = bool(body.publish)
+    await db.commit()
+    return {"id": str(h.id), "status": h.status, "is_pinned": h.is_pinned}
+
+
+@router.get("/pickups")
+async def list_retailer_pickups(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    reqs = (
+        await db.execute(select(PickupRequest, Store).join(Store, PickupRequest.store_id == Store.id).order_by(PickupRequest.created_at.desc()))
+    ).all()
+    out = []
+    for pr, st in reqs:
+        items = (
+            await db.execute(
+                select(PickupRequestItem, Product)
+                .join(Product, PickupRequestItem.product_id == Product.id)
+                .where(PickupRequestItem.pickup_request_id == pr.id)
+            )
+        ).all()
+        out.append(
+            {
+                "id": str(pr.id),
+                "store_id": str(st.id),
+                "store_name": st.name,
+                "status": pr.status,
+                "estimated_total": float(pr.estimated_total),
+                "shopkeeper_notes": pr.shopkeeper_notes,
+                "payment_mode": pr.payment_mode,
+                "status_history": json.loads(pr.status_history_json or "[]"),
+                "created_at": pr.created_at.isoformat(),
+                "items": [
+                    {
+                        "id": str(it.id),
+                        "product_id": str(p.id),
+                        "product_name": p.name,
+                        "requested_qty": it.requested_qty,
+                        "confirmed_qty": it.confirmed_qty,
+                        "unit_price": float(it.unit_price),
+                        "item_status": it.item_status,
+                        "proposed_substitution": it.proposed_substitution,
+                    }
+                    for it, p in items
+                ],
+            }
+        )
+    return out
+
+
+@router.post("/pickups/{pickup_id}/status")
+async def update_pickup_status(
+    pickup_id: uuid.UUID,
+    body: PickupStatusBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    pr = (await db.execute(select(PickupRequest).where(PickupRequest.id == pickup_id))).scalar_one_or_none()
+    if not pr:
+        raise HTTPException(status_code=404, detail="Pickup request not found")
+    pr.status = body.status
+    if body.shopkeeper_notes is not None:
+        pr.shopkeeper_notes = body.shopkeeper_notes
+    hist = json.loads(pr.status_history_json or "[]")
+    hist.append({"status": body.status, "by": current_user.username, "at": datetime.now(timezone.utc).isoformat()})
+    pr.status_history_json = json.dumps(hist)
+
+    if body.item_updates:
+        for upd in body.item_updates:
+            item = (
+                await db.execute(
+                    select(PickupRequestItem).where(
+                        PickupRequestItem.id == uuid.UUID(str(upd["item_id"])),
+                        PickupRequestItem.pickup_request_id == pr.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if item:
+                if "confirmed_qty" in upd:
+                    item.confirmed_qty = int(upd["confirmed_qty"])
+                if "item_status" in upd:
+                    item.item_status = upd["item_status"]
+                if "proposed_substitution" in upd:
+                    item.proposed_substitution = upd["proposed_substitution"]
+
+    db.add(
+        Notification(
+            user_id=pr.user_id,
+            target_role="customer",
+            category=f"pickup_{body.status}",
+            title=f"Pickup Status: {body.status.upper()}",
+            message=f"Your pickup request #{str(pr.id)[:8]} is now '{body.status}'. Pay at store on collection.",
+        )
+    )
+    await db.commit()
+    return {"id": str(pr.id), "status": pr.status}
+
+
+@router.get("/catalog/export-csv")
+async def export_catalog_csv(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    prods = (await db.execute(select(Product).order_by(Product.category, Product.name))).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["sku", "name", "category", "brand", "model_name", "barcode", "unit_price", "unit_cost"])
+    for p in prods:
+        writer.writerow([p.sku, p.name, p.category, p.brand or "", p.model_name or "", p.barcode or "", float(p.unit_price), float(p.unit_cost)])
+    return Response(content=buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=stockali_catalog.csv"})
+
+
+@router.post("/catalog/import-csv")
+async def import_catalog_csv(
+    body: CsvImportBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    reader = csv.DictReader(io.StringIO(body.csv_text.strip()))
+    created, skipped_duplicates = 0, 0
+    for row in reader:
+        sku = (row.get("sku") or "").strip()
+        if not sku:
+            continue
+        exists = (await db.execute(select(Product).where(Product.sku == sku))).scalar_one_or_none()
+        if exists:
+            skipped_duplicates += 1
+            continue
+        db.add(
+            Product(
+                sku=sku,
+                name=(row.get("name") or sku).strip(),
+                category=(row.get("category") or "Groceries").strip(),
+                brand=(row.get("brand") or None),
+                model_name=(row.get("model_name") or None),
+                barcode=(row.get("barcode") or None),
+                unit_price=Decimal(str(row.get("unit_price") or "100.00")),
+                unit_cost=Decimal(str(row.get("unit_cost") or "70.00")),
+                is_synthetic=False,
+            )
+        )
+        created += 1
+    await db.commit()
+    return {"created": created, "skipped_duplicates": skipped_duplicates}
+
+
+@router.get("/notifications")
+async def get_retailer_notifications(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(Notification)
+            .where(Notification.target_role == "retailer")
+            .order_by(Notification.created_at.desc())
+            .limit(40)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": str(n.id),
+            "category": n.category,
+            "title": n.title,
+            "message": n.message,
+            "is_read": n.is_read,
+            "is_demo": n.is_demo,
+            "created_at": n.created_at.isoformat(),
+        }
+        for n in rows
+    ]
+
+
+@router.get("/performance")
+async def get_retailer_performance(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    total_pickups = (await db.execute(select(func.count(PickupRequest.id)))).scalar_one()
+    accepted_pickups = (
+        await db.execute(select(func.count(PickupRequest.id)).where(PickupRequest.status.in_(["accepted", "packing", "ready", "collected"])))
+    ).scalar_one()
+    collected_pickups = (
+        await db.execute(select(func.count(PickupRequest.id)).where(PickupRequest.status == "collected"))
+    ).scalar_one()
+    total_oos = (
+        await db.execute(select(func.count(CustomerEvent.id)).where(CustomerEvent.event_type == "oos_search"))
+    ).scalar_one()
+    total_restocks = (await db.execute(select(func.count(RestockRequest.id)))).scalar_one()
+
+    return {
+        "total_pickup_requests": int(total_pickups),
+        "acceptance_rate": round(accepted_pickups / max(1, total_pickups), 3),
+        "fulfillment_rate": round(collected_pickups / max(1, total_pickups), 3),
+        "total_oos_searches": int(total_oos),
+        "total_restock_requests": int(total_restocks),
+    }

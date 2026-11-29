@@ -260,3 +260,186 @@ export async function getVertexNeighbors(graphType: GraphType, vertexId: string 
   });
   return res.data;
 }
+
+// ── B2C Customer Portal & Price Comparison ────────────────────────────────────
+export async function autocompleteProducts(q: string) {
+  const res = await api.get("/api/v1/products/autocomplete", { params: { q } });
+  return res.data;
+}
+
+export async function getPopularSearches() {
+  const res = await api.get("/api/v1/products/popular-searches");
+  return res.data;
+}
+
+export async function compareProductPrices(productId: string, params?: Record<string, any>) {
+  const res = await api.get("/api/v1/products/compare", { params: { product_id: productId, ...params } });
+  return res.data;
+}
+
+export async function getCustomerProfile() {
+  const res = await api.get("/api/v1/customer/profile");
+  return res.data;
+}
+
+export async function updateCustomerProfile(payload: Record<string, any>) {
+  const res = await api.put("/api/v1/customer/profile", payload);
+  return res.data;
+}
+
+export async function verifyCustomerContact(payload: { channel: "phone" | "email"; target: string; demo_otp?: string }) {
+  const res = await api.post("/api/v1/customer/verify-contact", payload);
+  return res.data;
+}
+
+export async function getPublicStoreProfile(storeId: string) {
+  const res = await api.get(`/api/v1/customer/stores/${storeId}/profile`);
+  return res.data;
+}
+
+export async function getLocalTrends(days = 30) {
+  const res = await api.get("/api/v1/customer/trends", { params: { days } });
+  return res.data;
+}
+
+export async function getCustomerHighlights() {
+  const res = await api.get("/api/v1/customer/highlights");
+  return res.data;
+}
+
+export async function getShoppingLists() {
+  const res = await api.get("/api/v1/customer/shopping-lists");
+  return res.data;
+}
+
+export async function createShoppingList(payload: {
+  store_id: string;
+  title: string;
+  shopkeeper_notes?: string;
+  allow_substitutions?: boolean;
+  items: { product_id: string; quantity: number; acceptable_substitution?: string }[];
+}) {
+  const res = await api.post("/api/v1/customer/shopping-lists", payload);
+  return res.data;
+}
+
+export async function submitShoppingList(listId: string) {
+  const res = await api.post(`/api/v1/customer/shopping-lists/${listId}/submit`);
+  return res.data;
+}
+
+export async function getCustomerPickups() {
+  const res = await api.get("/api/v1/customer/pickups");
+  return res.data;
+}
+
+export async function cancelCustomerPickup(pickupId: string) {
+  const res = await api.post(`/api/v1/customer/pickups/${pickupId}/cancel`);
+  return res.data;
+}
+
+export async function getCustomerNotifications() {
+  const res = await api.get("/api/v1/customer/notifications");
+  return res.data;
+}
+
+export async function markNotificationRead(notifId: string) {
+  const res = await api.post(`/api/v1/customer/notifications/${notifId}/read`);
+  return res.data;
+}
+
+// ── B2B Retailer Operations, DS & Observatory ─────────────────────────────────
+export async function getRetailerPickups() {
+  const res = await api.get("/api/v1/retailer/pickups");
+  return res.data;
+}
+
+export async function updateRetailerPickupStatus(pickupId: string, status: string, shopkeeper_notes?: string) {
+  const res = await api.post(`/api/v1/retailer/pickups/${pickupId}/status`, { status, shopkeeper_notes });
+  return res.data;
+}
+
+export async function getRetailerBatches() {
+  const res = await api.get("/api/v1/retailer/batches");
+  return res.data;
+}
+
+export async function createRetailerBatch(payload: Record<string, any>) {
+  const res = await api.post("/api/v1/retailer/batches", payload);
+  return res.data;
+}
+
+export async function getRetailerMovements() {
+  const res = await api.get("/api/v1/retailer/movements");
+  return res.data;
+}
+
+export async function recordRetailerMovement(payload: Record<string, any>) {
+  const res = await api.post("/api/v1/retailer/movements", payload);
+  return res.data;
+}
+
+export async function getRetailerPrices() {
+  const res = await api.get("/api/v1/retailer/prices");
+  return res.data;
+}
+
+export async function getRetailerDiscounts() {
+  const res = await api.get("/api/v1/retailer/discounts");
+  return res.data;
+}
+
+export async function decideDiscount(recId: string, decision: string, publish = false) {
+  const res = await api.post(`/api/v1/retailer/discounts/${recId}/decision`, { decision, publish });
+  return res.data;
+}
+
+export async function getRestockCategories() {
+  const res = await api.get("/api/v1/retailer/restock-categories");
+  return res.data;
+}
+
+export async function getRetailerHighlights() {
+  const res = await api.get("/api/v1/retailer/highlights");
+  return res.data;
+}
+
+export async function decideHighlight(hlId: string, decision: string, publish = false) {
+  const res = await api.post(`/api/v1/retailer/highlights/${hlId}/decision`, { decision, publish });
+  return res.data;
+}
+
+export async function getRetailerVerification() {
+  const res = await api.get("/api/v1/retailer/verification");
+  return res.data;
+}
+
+export async function getRetailerStaff() {
+  const res = await api.get("/api/v1/retailer/staff");
+  return res.data;
+}
+
+export async function getAbcXyz() {
+  const res = await api.get("/api/v1/ds/abc-xyz");
+  return res.data;
+}
+
+export async function getInventoryHealth() {
+  const res = await api.get("/api/v1/ds/inventory-health");
+  return res.data;
+}
+
+export async function getAnomalies() {
+  const res = await api.get("/api/v1/ds/anomalies");
+  return res.data;
+}
+
+export async function getObservabilityStatus() {
+  const res = await api.get("/api/v1/observability/status");
+  return res.data;
+}
+
+export async function getSparkReconciliation() {
+  const res = await api.get("/api/v1/observability/spark/reconciliation");
+  return res.data;
+}

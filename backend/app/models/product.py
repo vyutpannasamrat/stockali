@@ -23,6 +23,13 @@ class Product(Base):
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     demand_pattern: Mapped[str] = mapped_column(String(32), nullable=False, default="regular")
+    brand: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    barcode: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    pack_size: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    unit_measure: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    alternate_names: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(256), nullable=True)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

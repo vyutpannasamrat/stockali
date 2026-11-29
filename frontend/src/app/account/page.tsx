@@ -1,0 +1,225 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Bell, CheckCircle2, MapPin, Shield, User } from "lucide-react";
+import { AppShell } from "@/components/layout/AppShell";
+import {
+  getCustomerNotifications,
+  getCustomerProfile,
+  markNotificationRead,
+  updateCustomerProfile,
+  verifyCustomerContact,
+} from "@/lib/api";
+
+export default function AccountPage() {
+  const [profile, setProfile] = useState<any>(null);
+  const [notifs, setNotifs] = useState<any[]>([]);
+  const [otpTarget, setOtpTarget] = useState("");
+  const [otpChannel, setOtpChannel] = useState<"email" | "phone">("email");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const [p, n] = await Promise.all([getCustomerProfile(), getCustomerNotifications()]);
+      setProfile(p);
+      setNotifs(n);
+      setOtpTarget(p.email || "");
+    } catch {
+      setError("Please sign in on /login to view your account, saved locations, and notifications.");
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function handleSaveProfile() {
+    if (!profile) return;
+    await updateCustomerProfile({
+      preferred_language: profile.preferred_language,
+      search_radius_km: Number(profile.search_radius_km),
+      notification_prefs: profile.notification_prefs,
+      privacy_settings: profile.privacy_settings,
+    });
+    setStatusMsg("Profile, radius & privacy preferences saved.");
+  }
+
+  async function handleDemoVerify() {
+    const res = await verifyCustomerContact({
+      channel: otpChannel,
+      target: otpTarget || "customer@stockali.demo",
+      demo_otp: "123456",
+    });
+    setStatusMsg(`[${res.mode}] Verified ${res.channel}: ${res.note}`);
+    await load();
+  }
+
+  return (
+    <AppShell
+      title="Customer Account & Notification Centre"
+      subtitle="Profile, demo contact verification, saved locations, radius, privacy & alerts"
+    >
+      {error && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">{error}</div>
+      )}
+      {statusMsg && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+          {statusMsg}
+        </div>
+      )}
+
+      {profile && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Profile & Preferences */}
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <User className="w-4 h-4 text-blue-600" /> Profile & Discovery Preferences
+            </h3>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="text-slate-500 font-semibold">Language</label>
+                <select
+                  value={profile.preferred_language}
+                  onChange={(e) => setProfile({ ...profile, preferred_language: e.target.value })}
+                  className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                >
+                  <option value="en">English (en)</option>
+                  <option value="hi">Hindi (hi)</option>
+                  <option value="kn">Kannada (kn)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-slate-500 font-semibold">Search Radius (km)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={profile.search_radius_km}
+                  onChange={(e) => setProfile({ ...profile, search_radius_km: e.target.value })}
+                  className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="font-semibold text-slate-700 flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-emerald-600" /> Privacy & Notification Controls
+              </div>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!!profile.notification_prefs?.restock_alerts}
+                  onChange={(e) =>
+                    setProfile({
+                      ...profile,
+                      notification_prefs: { ...profile.notification_prefs, restock_alerts: e.target.checked },
+                    })
+                  }
+                />
+                Receive restock & nearby alternative alerts
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!!profile.privacy_settings?.share_approximate_location}
+                  onChange={(e) =>
+                    setProfile({
+                      ...profile,
+                      privacy_settings: { ...profile.privacy_settings, share_approximate_location: e.target.checked },
+                    })
+                  }
+                />
+                Use approximate location only (privacy-preserving PostGIS distance)
+              </label>
+            </div>
+
+            <button
+              onClick={handleSaveProfile}
+              className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            >
+              Save Preferences
+            </button>
+
+            {/* Demo Contact Verification */}
+            <div className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                Contact Verification [DEMONSTRATION OTP: 123456]
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <select
+                  value={otpChannel}
+                  onChange={(e) => setOtpChannel(e.target.value as "email" | "phone")}
+                  className="border border-slate-200 rounded-lg px-2 py-1.5"
+                >
+                  <option value="email">Email ({profile.email_verified ? "Verified" : "Unverified"})</option>
+                  <option value="phone">Phone ({profile.phone_verified ? "Verified" : "Unverified"})</option>
+                </select>
+                <input
+                  type="text"
+                  value={otpTarget}
+                  onChange={(e) => setOtpTarget(e.target.value)}
+                  className="flex-1 border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+                <button
+                  onClick={handleDemoVerify}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold"
+                >
+                  Verify (Demo)
+                </button>
+              </div>
+            </div>
+
+            {/* Saved Locations */}
+            <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+              <div className="font-semibold text-slate-700 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-rose-600" /> Saved Locations
+              </div>
+              {(profile.saved_locations || []).map((loc: any, i: number) => (
+                <div key={i} className="p-2 rounded bg-slate-50 border border-slate-200 flex justify-between">
+                  <span className="font-semibold">{loc.label}</span>
+                  <span className="text-slate-500">{loc.address}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Notification Centre */}
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Bell className="w-4 h-4 text-amber-600" /> In-App Notification Centre ({notifs.length})
+            </h3>
+            <div className="space-y-2 max-h-[460px] overflow-y-auto">
+              {notifs.map((n) => (
+                <div
+                  key={n.id}
+                  className={`p-3 rounded-lg border text-xs ${
+                    n.is_read ? "bg-slate-50 border-slate-200" : "bg-blue-50/50 border-blue-200"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">{n.title}</span>
+                    {!n.is_read && (
+                      <button
+                        onClick={async () => {
+                          await markNotificationRead(n.id);
+                          await load();
+                        }}
+                        className="text-blue-600 hover:underline font-semibold"
+                      >
+                        Mark read
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-slate-600 mt-1">{n.message}</p>
+                </div>
+              ))}
+              {notifs.length === 0 && <p className="text-xs text-slate-500">No notifications yet.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

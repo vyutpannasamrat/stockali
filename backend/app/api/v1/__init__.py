@@ -12,6 +12,10 @@ from app.api.v1.forecasts import router as forecasts_router
 from app.api.v1.analytics import router as analytics_router
 from app.api.v1.observability import router as observability_router
 from app.api.v1.graphs import router as graphs_router
+from app.api.v1.customer import router as customer_router
+from app.api.v1.retailer import router as retailer_router
+from app.api.v1.admin import router as admin_router
+from app.api.v1.datascience import router as ds_router
 
 router = APIRouter()
 router.include_router(health_router, tags=["health"])
@@ -25,3 +29,7 @@ router.include_router(forecasts_router, prefix="/forecasts", tags=["forecasts"])
 router.include_router(analytics_router, prefix="/analytics", tags=["analytics"])
 router.include_router(observability_router, prefix="/observability", tags=["observability"])
 router.include_router(graphs_router, prefix="/graphs", tags=["graphs"])
+router.include_router(customer_router, prefix="/customer", tags=["customer"])
+router.include_router(retailer_router, prefix="/retailer", tags=["retailer"])
+router.include_router(admin_router, prefix="/admin", tags=["admin"])
+router.include_router(ds_router, prefix="/ds", tags=["datascience"])

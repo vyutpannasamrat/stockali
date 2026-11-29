@@ -1,0 +1,340 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { AppShell } from "@/components/layout/AppShell";
+import {
+  decideDiscount,
+  decideHighlight,
+  getRestockCategories,
+  getRetailerBatches,
+  getRetailerDiscounts,
+  getRetailerHighlights,
+  getRetailerMovements,
+  getRetailerPickups,
+  getRetailerPrices,
+  getRetailerStaff,
+  getRetailerVerification,
+  updateRetailerPickupStatus,
+} from "@/lib/api";
+
+type TabKey = "pickups" | "batches" | "movements" | "pricing" | "categories" | "verification";
+
+export default function RetailerOperationsPage() {
+  const [tab, setTab] = useState<TabKey>("pickups");
+  const [pickups, setPickups] = useState<any[]>([]);
+  const [batches, setBatches] = useState<any[]>([]);
+  const [movements, setMovements] = useState<any[]>([]);
+  const [prices, setPrices] = useState<any[]>([]);
+  const [discounts, setDiscounts] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [highlights, setHighlights] = useState<any[]>([]);
+  const [verifications, setVerifications] = useState<any[]>([]);
+  const [staff, setStaff] = useState<any[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadAll() {
+    setError(null);
+    try {
+      const [pk, ba, mv, pr, dc, rc, hl, vr, st] = await Promise.all([
+        getRetailerPickups(),
+        getRetailerBatches(),
+        getRetailerMovements(),
+        getRetailerPrices(),
+        getRetailerDiscounts(),
+        getRestockCategories(),
+        getRetailerHighlights(),
+        getRetailerVerification(),
+        getRetailerStaff(),
+      ]);
+      setPickups(pk);
+      setBatches(ba);
+      setMovements(mv);
+      setPrices(pr);
+      setDiscounts(dc);
+      setCategories(rc);
+      setHighlights(hl);
+      setVerifications(vr);
+      setStaff(st);
+    } catch {
+      setError("Retailer or Admin role required. Sign in as retailer1 on /login.");
+    }
+  }
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  return (
+    <AppShell
+      title="Retailer Store Operations"
+      subtitle="Pickup lifecycle, batches & FEFO expiry, stock movements, pricing, smart discounts, restock categories & verification"
+    >
+      {error && <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">{error}</div>}
+
+      <div className="flex flex-wrap gap-2 bg-white p-3 rounded-xl border border-slate-200">
+        {(
+          [
+            { id: "pickups", label: `Pickup Orders (${pickups.length})` },
+            { id: "batches", label: `Batches & Expiry (${batches.length})` },
+            { id: "movements", label: `Stock Movements (${movements.length})` },
+            { id: "pricing", label: `Pricing & Smart Discounts (${discounts.length})` },
+            { id: "categories", label: `Restock Categories (${categories.length})` },
+            { id: "verification", label: `Verification, Staff & Highlights` },
+          ] as { id: TabKey; label: string }[]
+        ).map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+              tab === t.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "pickups" && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <h3 className="text-sm font-bold text-slate-900">Incoming Customer Pickup Lists</h3>
+          {pickups.map((pk) => (
+            <div key={pk.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-900">
+                  {pk.store_name} · #{pk.id.slice(0, 8)} (Est. ₹{pk.estimated_total})
+                </span>
+                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold uppercase">
+                  {pk.status}
+                </span>
+              </div>
+              <div className="text-slate-600">
+                {(pk.items || []).map((i: any) => `${i.product_name} × ${i.requested_qty}`).join(", ")}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {["accepted", "packing", "ready", "collected", "declined"].map((st) => (
+                  <button
+                    key={st}
+                    onClick={async () => {
+                      await updateRetailerPickupStatus(pk.id, st);
+                      await loadAll();
+                    }}
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 font-semibold capitalize"
+                  >
+                    Mark {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "batches" && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 overflow-x-auto">
+          <h3 className="text-sm font-bold text-slate-900 mb-3">Batch & Expiry Tracking (FEFO Priority)</h3>
+          <table className="w-full text-xs text-left">
+            <thead className="text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-2 pr-3">Batch</th>
+                <th className="py-2 pr-3">Store</th>
+                <th className="py-2 pr-3">Product</th>
+                <th className="py-2 pr-3">Qty</th>
+                <th className="py-2 pr-3">Expiry</th>
+                <th className="py-2 pr-3">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {batches.map((b) => (
+                <tr key={b.id}>
+                  <td className="py-2 pr-3 font-mono">{b.batch_code}</td>
+                  <td className="py-2 pr-3">{b.store_name}</td>
+                  <td className="py-2 pr-3 font-semibold">{b.product_name}</td>
+                  <td className="py-2 pr-3">{b.quantity}</td>
+                  <td className="py-2 pr-3">{b.expiry_date || "N/A"}</td>
+                  <td className="py-2 pr-3">
+                    <span
+                      className={`px-2 py-0.5 rounded font-semibold ${
+                        b.status === "expired"
+                          ? "bg-rose-100 text-rose-800"
+                          : b.status === "near_expiry"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      {b.status} {b.fefo_priority ? "(FEFO)" : ""}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "movements" && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 overflow-x-auto">
+          <h3 className="text-sm font-bold text-slate-900 mb-3">Stock Movement Audit Trail</h3>
+          <table className="w-full text-xs text-left">
+            <thead className="text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-2 pr-3">Store</th>
+                <th className="py-2 pr-3">Product</th>
+                <th className="py-2 pr-3">Type</th>
+                <th className="py-2 pr-3">Delta</th>
+                <th className="py-2 pr-3">Reason</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {movements.map((m) => (
+                <tr key={m.id}>
+                  <td className="py-2 pr-3">{m.store_name}</td>
+                  <td className="py-2 pr-3 font-semibold">{m.product_name}</td>
+                  <td className="py-2 pr-3 uppercase">{m.movement_type}</td>
+                  <td className="py-2 pr-3 font-bold">{m.quantity_delta}</td>
+                  <td className="py-2 pr-3 text-slate-600">{m.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "pricing" && (
+        <div className="space-y-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Smart Discount Recommendations (Approval Required)</h3>
+            {discounts.map((d) => (
+              <div key={d.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="font-bold">
+                    {d.product_name} @ {d.store_name} — {d.recommended_discount_pct}% OFF
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold uppercase">
+                    {d.status} {d.is_published ? "(PUBLISHED)" : ""}
+                  </span>
+                </div>
+                <div className="text-slate-600">
+                  Price ₹{d.current_price} · Cost ₹{d.purchase_cost} · Exp. Margin {d.expected_margin_pct}% ·{" "}
+                  {d.reasoning}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={async () => {
+                      await decideDiscount(d.id, "approved", true);
+                      await loadAll();
+                    }}
+                    className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold"
+                  >
+                    Approve & Publish
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await decideDiscount(d.id, "rejected", false);
+                      await loadAll();
+                    }}
+                    className="px-3 py-1 rounded bg-slate-200 text-slate-800 font-semibold"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 overflow-x-auto">
+            <h3 className="text-sm font-bold text-slate-900 mb-3">Price Records & Margin Guardrails</h3>
+            <table className="w-full text-xs text-left">
+              <thead className="text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2 pr-3">Store</th>
+                  <th className="py-2 pr-3">Product</th>
+                  <th className="py-2 pr-3">Selling</th>
+                  <th className="py-2 pr-3">Cost</th>
+                  <th className="py-2 pr-3">Min Acceptable</th>
+                  <th className="py-2 pr-3">Discount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {prices.slice(0, 15).map((p) => (
+                  <tr key={p.id}>
+                    <td className="py-2 pr-3">{p.store_name}</td>
+                    <td className="py-2 pr-3 font-semibold">{p.product_name}</td>
+                    <td className="py-2 pr-3">₹{p.selling_price}</td>
+                    <td className="py-2 pr-3">₹{p.purchase_cost}</td>
+                    <td className="py-2 pr-3">₹{p.min_acceptable_price}</td>
+                    <td className="py-2 pr-3">{p.discount_pct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === "categories" && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <h3 className="text-sm font-bold text-slate-900">Configurable Custom Restock Categories</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {categories.map((c) => (
+              <div key={c.id} className="p-3 rounded-lg border border-slate-200">
+                <div className="font-bold text-slate-900">{c.name}</div>
+                <div className="text-slate-600 mt-0.5">
+                  Interval: Every <b>{c.preferred_interval_days} days</b> · Supplier: {c.supplier_name} (Lead:{" "}
+                  {c.supplier_lead_time_days}d)
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "verification" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Store Verifications & Staff</h3>
+            {verifications.map((v) => (
+              <div key={v.store_id} className="p-3 rounded-lg border border-slate-200 text-xs">
+                <div className="font-bold">{v.store_name}</div>
+                <div className="text-emerald-700 font-semibold uppercase">{v.status}</div>
+                <div className="text-slate-600">{v.verification_badge_note}</div>
+              </div>
+            ))}
+            <h4 className="text-xs font-bold text-slate-700 pt-2">Authorized Staff ({staff.length})</h4>
+            {staff.map((s) => (
+              <div key={s.id} className="p-2 rounded bg-slate-50 border border-slate-200 text-xs flex justify-between">
+                <span>
+                  {s.staff_name} ({s.staff_email})
+                </span>
+                <span className="font-semibold">{s.role}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Store Highlight Suggestions</h3>
+            {highlights.map((h) => (
+              <div key={h.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1.5">
+                <div className="font-bold">
+                  {h.product_name} @ {h.store_name} ({h.highlight_type})
+                </div>
+                <div className="text-slate-600">{h.reason}</div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      await decideHighlight(h.id, "approved", true);
+                      await loadAll();
+                    }}
+                    className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold"
+                  >
+                    Approve & Pin
+                  </button>
+                  <span className="text-slate-500 uppercase">{h.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

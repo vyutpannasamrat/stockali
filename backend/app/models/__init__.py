@@ -13,6 +13,26 @@ from app.models.observability import (
     DataLineage,
     OutboxEvent,
 )
+from app.models.platform_v3 import (
+    AuditLog,
+    CustomerProfile,
+    CustomRestockCategory,
+    DiscountRecommendation,
+    InventoryBatch,
+    Notification,
+    PickupRequest,
+    PickupRequestItem,
+    PlatformSetting,
+    PriceRecord,
+    RestockRecord,
+    ShoppingList,
+    ShoppingListItem,
+    StockMovement,
+    StoreHighlight,
+    StoreStaff,
+    StoreVerification,
+    SupportRequest,
+)
 
 __all__ = [
     "User",

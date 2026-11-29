@@ -7,7 +7,9 @@ import {
   Activity,
   BarChart3,
   Boxes,
+  ClipboardList,
   Compass,
+  Cpu,
   FlaskConical,
   LayoutDashboard,
   LogIn,
@@ -17,16 +19,22 @@ import {
   Package,
   ShieldCheck,
   ShoppingBag,
+  Store,
   TrendingUp,
+  UserCheck,
 } from "lucide-react";
 import { SyntheticBadge } from "@/components/synthetic-badge";
 
 const NAV_ITEMS = [
   { href: "/marketplace", label: "Marketplace", icon: ShoppingBag, group: "Customer" },
   { href: "/map", label: "Nearby Stores", icon: MapPin, group: "Customer" },
+  { href: "/shopping-lists", label: "Shopping & Pickups", icon: ClipboardList, group: "Customer" },
+  { href: "/account", label: "Account & Alerts", icon: UserCheck, group: "Customer" },
   { href: "/dashboard", label: "Retailer Dashboard", icon: LayoutDashboard, group: "Retailer" },
+  { href: "/retailer/operations", label: "Store Operations", icon: Store, group: "Retailer" },
   { href: "/inventory", label: "Inventory", icon: Boxes, group: "Retailer" },
   { href: "/products", label: "Products", icon: Package, group: "Retailer" },
+  { href: "/dashboard/command-center", label: "Command Center", icon: Cpu, group: "Intelligence" },
   { href: "/signals", label: "Demand Signals", icon: Activity, group: "Intelligence" },
   { href: "/forecasts", label: "Forecasting", icon: TrendingUp, group: "Intelligence" },
   { href: "/replenishment", label: "Replenishment", icon: Compass, group: "Intelligence" },

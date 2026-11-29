@@ -1,14 +1,17 @@
 """Product Catalog & Availability Discovery endpoints."""
+from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from geoalchemy2.functions import ST_DWithin, ST_Distance, ST_GeogFromText
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import require_roles
-from app.models import Product, Store, StoreProduct, User
+from app.models import CustomerEvent, Product, Store, StoreProduct, User
+from app.models.platform_v3 import PriceRecord, StoreVerification
 from app.schemas.product import ProductCreate, ProductResponse
 
 router = APIRouter()
@@ -22,15 +25,42 @@ async def list_products(
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
-    """Read-only product catalog search (HTTP GET safe; search analytics use POST /signals/events)."""
+    """Read-only product catalog search (name, brand, model, barcode, SKU, category, alternate names + typo tolerance)."""
     stmt = select(Product)
     if q:
         pattern = f"%{q}%"
-        stmt = stmt.where(Product.name.ilike(pattern) | Product.sku.ilike(pattern))
+        stmt = stmt.where(
+            Product.name.ilike(pattern)
+            | Product.sku.ilike(pattern)
+            | Product.category.ilike(pattern)
+            | Product.brand.ilike(pattern)
+            | Product.model_name.ilike(pattern)
+            | Product.barcode.ilike(pattern)
+            | Product.alternate_names.ilike(pattern)
+        )
     if category:
         stmt = stmt.where(Product.category == category)
     stmt = stmt.order_by(Product.category, Product.name).offset(offset).limit(limit)
     products = (await db.execute(stmt)).scalars().all()
+
+    # Typo-tolerant fallback (read-only) when exact ILIKE finds nothing
+    if q and not products and len(q.strip()) >= 3:
+        ql = q.strip().lower()
+        all_prods = (await db.execute(select(Product))).scalars().all()
+        scored = []
+        for p in all_prods:
+            if category and p.category != category:
+                continue
+            cand = f"{p.name} {p.brand or ''} {p.alternate_names or ''}".lower()
+            ratio = max(
+                SequenceMatcher(None, ql, p.name.lower()).ratio(),
+                max((SequenceMatcher(None, ql, w).ratio() for w in cand.split()), default=0.0),
+            )
+            if ratio >= 0.55:
+                scored.append((ratio, p))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        products = [p for _, p in scored[offset : offset + limit]]
+
     return [ProductResponse.model_validate(p) for p in products]
 
 
@@ -40,6 +70,164 @@ async def list_categories(db: AsyncSession = Depends(get_db)):
         await db.execute(select(Product.category).distinct().order_by(Product.category))
     ).scalars().all()
     return list(rows)
+
+
+@router.get("/autocomplete")
+async def autocomplete_products(
+    q: str = Query(min_length=1, max_length=64),
+    db: AsyncSession = Depends(get_db),
+):
+    """Read-only autocomplete suggestions across name, brand, model, SKU, barcode."""
+    pat = f"%{q.strip()}%"
+    rows = (
+        await db.execute(
+            select(Product)
+            .where(
+                Product.name.ilike(pat)
+                | Product.brand.ilike(pat)
+                | Product.sku.ilike(pat)
+                | Product.barcode.ilike(pat)
+                | Product.model_name.ilike(pat)
+            )
+            .order_by(Product.name)
+            .limit(8)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": str(p.id),
+            "name": p.name,
+            "brand": p.brand,
+            "category": p.category,
+            "sku": p.sku,
+            "barcode": p.barcode,
+        }
+        for p in rows
+    ]
+
+
+@router.get("/popular-searches")
+async def popular_searches(db: AsyncSession = Depends(get_db)):
+    """Top searched products from aggregated CustomerEvent search/oos_search signals."""
+    rows = (
+        await db.execute(
+            select(
+                Product.id,
+                Product.name,
+                Product.category,
+                func.count(CustomerEvent.id).label("search_count"),
+            )
+            .join(CustomerEvent, CustomerEvent.product_id == Product.id)
+            .where(CustomerEvent.event_type.in_(["search", "oos_search"]))
+            .group_by(Product.id, Product.name, Product.category)
+            .order_by(func.count(CustomerEvent.id).desc())
+            .limit(8)
+        )
+    ).all()
+    return [
+        {"product_id": str(r[0]), "name": r[1], "category": r[2], "search_count": int(r[3])}
+        for r in rows
+    ]
+
+
+@router.get("/compare")
+async def compare_product_prices(
+    product_id: uuid.UUID,
+    lat: float = Query(default=12.9716, ge=-90, le=90),
+    lon: float = Query(default=77.5946, ge=-180, le=180),
+    max_price: float | None = Query(default=None, gt=0),
+    max_distance_km: float = Query(default=50.0, gt=0, le=500),
+    verified_only: bool = False,
+    in_stock_only: bool = False,
+    sort_by: str = Query(default="price", pattern="^(price|distance|stock)$"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Shop-to-shop price & stock freshness comparison with lowest-price badge."""
+    prod = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    user_geog = ST_GeogFromText(f"POINT({lon} {lat})", srid=4326)
+    dist_col = (ST_Distance(Store.location, user_geog) / 1000.0).label("distance_km")
+    rows = (
+        await db.execute(
+            select(StoreProduct, Store, dist_col)
+            .join(Store, StoreProduct.store_id == Store.id)
+            .where(StoreProduct.product_id == product_id, ST_DWithin(Store.location, user_geog, max_distance_km * 1000.0))
+        )
+    ).all()
+
+    sv_rows = (await db.execute(select(StoreVerification))).scalars().all()
+    sv_map = {sv.store_id: sv for sv in sv_rows}
+    pr_rows = (await db.execute(select(PriceRecord).where(PriceRecord.product_id == product_id))).scalars().all()
+    pr_map = {pr.store_id: pr for pr in pr_rows}
+
+    stale_cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+    items = []
+    for sp, store, dist in rows:
+        sv = sv_map.get(store.id)
+        pr = pr_map.get(store.id)
+        is_verified = (sv.status == "verified") if sv else True
+        if verified_only and not is_verified:
+            continue
+        if in_stock_only and sp.current_stock <= 0:
+            continue
+        base_price = float(pr.selling_price) if pr else float(prod.unit_price)
+        disc_pct = float(pr.discount_pct) if pr else 0.0
+        eff_price = round(base_price * (1.0 - disc_pct / 100.0), 2)
+        if max_price is not None and eff_price > max_price:
+            continue
+        stock_status = (
+            "unconfirmed"
+            if not sp.is_active
+            else ("out_of_stock" if sp.current_stock == 0 else ("low_stock" if sp.current_stock <= sp.reorder_point else "in_stock"))
+        )
+        items.append(
+            {
+                "store_id": str(store.id),
+                "store_name": store.name,
+                "region": store.region,
+                "distance_km": round(float(dist), 2),
+                "listed_price": base_price,
+                "discount_pct": disc_pct,
+                "effective_price": eff_price,
+                "pack_size": prod.pack_size or "Standard",
+                "unit_measure": prod.unit_measure or "1pc",
+                "current_stock": sp.current_stock,
+                "stock_status": stock_status,
+                "verified_status": sv.status if sv else "verified",
+                "is_stale": sp.updated_at < stale_cutoff if sp.updated_at else False,
+                "last_updated": sp.updated_at.isoformat() if sp.updated_at else None,
+                "price_updated_at": pr.updated_at.isoformat() if pr else None,
+                "lowest_price_flag": False,
+            }
+        )
+
+    if items:
+        min_p = min(x["effective_price"] for x in items)
+        for x in items:
+            if x["effective_price"] == min_p and len(items) >= 2:
+                x["lowest_price_flag"] = True
+
+    if sort_by == "distance":
+        items.sort(key=lambda x: x["distance_km"])
+    elif sort_by == "stock":
+        items.sort(key=lambda x: x["current_stock"], reverse=True)
+    else:
+        items.sort(key=lambda x: (x["effective_price"], x["distance_km"]))
+
+    return {
+        "product": {
+            "id": str(prod.id),
+            "name": prod.name,
+            "brand": prod.brand,
+            "model_name": prod.model_name,
+            "barcode": prod.barcode,
+            "category": prod.category,
+        },
+        "comparison_coverage_count": len(items),
+        "items": items,
+    }
 
 
 @router.get("/{product_id}")
