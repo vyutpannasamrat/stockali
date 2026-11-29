@@ -5,7 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import require_roles
-from app.lakehouse.storage import MEDALLION_BUCKETS, list_medallion_objects
+from app.lakehouse.reconciliation import reconcile_spark_outputs
+from app.lakehouse.storage import GOLD_BUCKET, MEDALLION_BUCKETS, SILVER_BUCKET, list_medallion_objects
 from app.models import User
 from app.models.observability import (
     DataLineage,
@@ -73,10 +74,28 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
     ).scalars().all()
     dlq_count = (await db.execute(select(func.count(DeadLetterEvent.id)))).scalar_one()
 
+    spark_runs = [r for r in runs if r.pipeline_name.startswith("spark_")]
+    spark_streaming_lag: list[dict] = []
+    try:
+        spark_streaming_lag = get_kafka_topic_lag(group_id="stockali-spark-streaming")
+    except Exception:
+        spark_streaming_lag = []
+
+    spark_status = {
+        "engine": "apache-spark-4.3.0",
+        "recent_runs_count": len(spark_runs),
+        "latest_run_status": spark_runs[0].status if spark_runs else "not_run_yet",
+        "streaming_consumer_group": "stockali-spark-streaming",
+        "streaming_partitions": len(spark_streaming_lag),
+        "silver_batch_objects": len(minio_status["buckets"].get(SILVER_BUCKET, {}).get("sample_keys", [])),
+        "gold_spark_objects": len(list_medallion_objects(GOLD_BUCKET, prefix="spark/")) if minio_status["connected"] else 0,
+    }
+
     return {
         "minio": minio_status,
         "kafka": kafka_status,
         "apicurio": apicurio_status,
+        "spark": spark_status,
         "outbox": outbox_counts,
         "dlq_total": dlq_count,
         "recent_runs": [
@@ -139,3 +158,9 @@ async def trigger_medallion_pipeline(
     consumed = await consume_and_persist_events(db, max_messages=300)
     medallion = await run_medallion_pipeline(db)
     return {"consumed": consumed, "medallion": medallion}
+
+
+@router.get("/spark/reconciliation")
+async def get_spark_reconciliation(db: AsyncSession = Depends(get_db)):
+    """Reconcile Spark Silver/Gold outputs against PostgreSQL and Phase 1 Python Medallion."""
+    return await reconcile_spark_outputs(db)

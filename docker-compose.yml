@@ -134,7 +134,38 @@ services:
       timeout: 5s
       retries: 10
 
+  spark:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile
+    container_name: stockali_spark
+    profiles: ["spark"]
+    restart: unless-stopped
+    environment:
+      SPARK_MASTER: "local[2]"
+      SPARK_DRIVER_MEMORY: "640m"
+      SPARK_SHUFFLE_PARTITIONS: "4"
+      MINIO_ENDPOINT: "http://minio:9000"
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-stockali_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-stockali_minio_secret}
+      KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+      APICURIO_REGISTRY_URL: "http://apicurio:8080/apis/registry/v2"
+      POSTGRES_HOST: "db"
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-stockali}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stockali_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-stockali}
+    volumes:
+      - ./spark/jobs:/opt/spark-jobs
+      - ./data:/data:ro
+      - spark_checkpoints:/opt/spark-checkpoints
+    mem_limit: 1280m
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   minio_data:
   kafka_data:
+  spark_checkpoints:
