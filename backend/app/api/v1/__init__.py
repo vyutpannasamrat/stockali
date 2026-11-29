@@ -3,7 +3,21 @@ from fastapi import APIRouter
 
 from app.api.v1.health import router as health_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.stores import router as stores_router
+from app.api.v1.products import router as products_router
+from app.api.v1.inventory import router as inventory_router
+from app.api.v1.sales import router as sales_router
+from app.api.v1.signals import router as signals_router
+from app.api.v1.forecasts import router as forecasts_router
+from app.api.v1.analytics import router as analytics_router
 
 router = APIRouter()
 router.include_router(health_router, tags=["health"])
 router.include_router(auth_router, prefix="/auth", tags=["auth"])
+router.include_router(stores_router, prefix="/stores", tags=["stores"])
+router.include_router(products_router, prefix="/products", tags=["products"])
+router.include_router(inventory_router, prefix="/inventory", tags=["inventory"])
+router.include_router(sales_router, prefix="/sales", tags=["sales"])
+router.include_router(signals_router, prefix="/signals", tags=["signals"])
+router.include_router(forecasts_router, prefix="/forecasts", tags=["forecasts"])
+router.include_router(analytics_router, prefix="/analytics", tags=["analytics"])

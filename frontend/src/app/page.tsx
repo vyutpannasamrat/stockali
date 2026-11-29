@@ -1,95 +1,110 @@
+import Link from "next/link";
+import { ArrowRight, BarChart3, FlaskConical, MapPin, ShoppingBag } from "lucide-react";
+import { ResearchDisclaimer, SyntheticBadge } from "@/components/synthetic-badge";
+
 export default function HomePage() {
   return (
-    <main className="min-h-screen bg-background flex flex-col items-center justify-center p-8">
-      <div className="max-w-2xl w-full text-center space-y-6">
-        {/* Header */}
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-sm font-medium">
-            <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-            SYNTHETIC DATA MODE
+    <main className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-100">
+      <div className="max-w-5xl mx-auto px-6 py-16 space-y-12">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <BarChart3 className="w-7 h-7 text-blue-400" />
+            <span className="text-xl font-bold tracking-tight">STOCKALI</span>
           </div>
-          <h1 className="text-4xl font-bold tracking-tight text-foreground">
-            STOCKALI
-          </h1>
-          <p className="text-xl text-muted-foreground">
-            Demand-Aware Local Commerce &amp; Retail Intelligence
+          <div className="flex items-center gap-3">
+            <SyntheticBadge />
+            <Link
+              href="/login"
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-medium text-white"
+            >
+              Sign In
+            </Link>
+          </div>
+        </div>
+
+        <section className="space-y-5 max-w-3xl">
+          <p className="text-xs uppercase tracking-widest text-blue-400 font-semibold">
+            BTech CS (Data Science) Capstone · Demand-Aware Local Commerce
           </p>
-        </div>
+          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-white leading-tight">
+            Capturing Unmet Demand Beyond Point-of-Sale History
+          </h1>
+          <p className="text-lg text-slate-300 leading-relaxed">
+            Traditional retail systems only record what customers bought. STOCKALI captures
+            out-of-stock searches, notify-me requests, and unavailable pickup events—testing
+            whether unmet-demand signals improve 7-day forecasting (F2 vs F0+).
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-blue-600 hover:bg-blue-500 font-medium text-sm"
+            >
+              Open Retailer Dashboard <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/marketplace"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 font-medium text-sm"
+            >
+              Browse Customer Marketplace
+            </Link>
+            <Link
+              href="/research"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 font-medium text-sm"
+            >
+              View F2 vs F0+ Research
+            </Link>
+          </div>
+        </section>
 
-        {/* Status cards */}
-        <div className="grid grid-cols-2 gap-4 mt-8">
-          <StatusCard
-            title="Backend API"
-            href="http://localhost:8000/docs"
-            status="Click to verify"
-            color="blue"
-          />
-          <StatusCard
-            title="API Health"
-            href="http://localhost:8000/api/v1/health"
-            status="Click to verify"
-            color="green"
-          />
-        </div>
+        <section className="grid sm:grid-cols-3 gap-5">
+          <Link
+            href="/marketplace"
+            className="p-5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-blue-500/50 transition space-y-2"
+          >
+            <ShoppingBag className="w-6 h-6 text-emerald-400" />
+            <h2 className="font-semibold text-white">Customer Discovery</h2>
+            <p className="text-xs text-slate-400">
+              Search local products, check nearby PostGIS store stock, and submit notify-me
+              restock requests when items are out of stock.
+            </p>
+          </Link>
+          <Link
+            href="/map"
+            className="p-5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-blue-500/50 transition space-y-2"
+          >
+            <MapPin className="w-6 h-6 text-blue-400" />
+            <h2 className="font-semibold text-white">Geospatial Intelligence</h2>
+            <p className="text-xs text-slate-400">
+              PostGIS spatial radius filtering paired with interactive Leaflet stockout maps
+              across demo retail locations.
+            </p>
+          </Link>
+          <Link
+            href="/research"
+            className="p-5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-blue-500/50 transition space-y-2"
+          >
+            <FlaskConical className="w-6 h-6 text-amber-400" />
+            <h2 className="font-semibold text-white">F0–F3 ML Evaluation</h2>
+            <p className="text-xs text-slate-400">
+              Rolling-origin validation comparing Seasonal Naïve, Croston, SBA, XGBoost, and
+              LightGBM with WAPE and MASE metrics.
+            </p>
+          </Link>
+        </section>
 
-        {/* Navigation preview */}
-        <div className="mt-8 p-6 bg-card rounded-lg border border-border text-left space-y-3">
-          <h2 className="font-semibold text-foreground">Platform Modules</h2>
-          <nav className="space-y-2">
-            {[
-              { label: "Dashboard", path: "/dashboard", desc: "KPIs, stockout alerts" },
-              { label: "Forecasts", path: "/forecasts", desc: "Demand predictions by model tier" },
-              { label: "Inventory Map", path: "/map", desc: "Geospatial stock view" },
-              { label: "Research", path: "/research", desc: "F2 vs F0+ model comparison" },
-              { label: "Demand Signals", path: "/signals", desc: "OOS searches, notify-me trends" },
-            ].map((item) => (
-              <div key={item.path} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                <div>
-                  <span className="font-medium text-sm text-foreground">{item.label}</span>
-                  <span className="text-xs text-muted-foreground ml-2">{item.desc}</span>
-                </div>
-                <span className="text-xs text-muted-foreground font-mono">{item.path}</span>
-              </div>
-            ))}
-          </nav>
-        </div>
+        <section className="p-5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Demo Credentials (Password: <code className="text-blue-300">stockali123</code>)
+          </div>
+          <div className="flex flex-wrap gap-4 text-xs text-slate-300">
+            <span><strong>Admin:</strong> <code>admin1</code></span>
+            <span><strong>Retailer:</strong> <code>retailer1</code></span>
+            <span><strong>Customer:</strong> <code>customer1</code></span>
+          </div>
+        </section>
 
-        {/* Research disclaimer */}
-        <p className="text-xs text-muted-foreground border border-amber-200 bg-amber-50 rounded p-3">
-          <strong>Research Disclaimer:</strong> All forecasting evaluations in this platform use
-          synthetically generated data. Results do not constitute evidence of real-world
-          business performance.
-        </p>
+        <ResearchDisclaimer />
       </div>
     </main>
-  );
-}
-
-function StatusCard({
-  title,
-  href,
-  status,
-  color,
-}: {
-  title: string;
-  href: string;
-  status: string;
-  color: "blue" | "green";
-}) {
-  const colors = {
-    blue: "bg-blue-50 border-blue-200 text-blue-700",
-    green: "bg-green-50 border-green-200 text-green-700",
-  };
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`p-4 rounded-lg border ${colors[color]} hover:opacity-80 transition-opacity block text-left`}
-    >
-      <div className="font-semibold text-sm">{title}</div>
-      <div className="text-xs mt-1 opacity-70">{status}</div>
-      <div className="text-xs mt-1 font-mono opacity-50 truncate">{href}</div>
-    </a>
   );
 }

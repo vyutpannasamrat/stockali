@@ -1,29 +1,23 @@
-"""Auth endpoints — login and token refresh."""
+"""Auth endpoints — login, register, and current user profile."""
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
-from app.core.security import verify_password, create_access_token, hash_password
 from app.core.config import settings
+from app.core.database import get_db
+from app.core.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from app.models.user import User
+from app.schemas.user import Token, UserCreate, UserResponse
 
 router = APIRouter()
-
-
-class Token(BaseModel):
-    access_token: str
-    token_type: str
-    role: str
-
-
-class UserCreate(BaseModel):
-    username: str
-    password: str
-    role: str = "retailer"
 
 
 @router.post("/login", response_model=Token)
@@ -31,13 +25,7 @@ async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Authenticate and return a JWT access token.
-    Uses OAuth2 password flow (username + password form fields).
-    """
-    # Import here to avoid circular at module load
-    from app.models.user import User
-
+    """Authenticate and return a JWT access token."""
     result = await db.execute(select(User).where(User.username == form_data.username))
     user = result.scalar_one_or_none()
 
@@ -52,17 +40,21 @@ async def login(
         data={"sub": user.username, "role": user.role},
         expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
     )
-    return Token(access_token=access_token, token_type="bearer", role=user.role)
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        role=user.role,
+        username=user.username,
+        user_id=user.id,
+    )
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     payload: UserCreate,
     db: AsyncSession = Depends(get_db),
 ):
-    """Register a new user (admin or retailer)."""
-    from app.models.user import User
-
+    """Register a new user (customer, retailer, or admin)."""
     result = await db.execute(select(User).where(User.username == payload.username))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Username already exists")
@@ -74,4 +66,11 @@ async def register(
     )
     db.add(user)
     await db.commit()
-    return {"message": "User created", "username": payload.username, "role": payload.role}
+    await db.refresh(user)
+    return user
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: User = Depends(get_current_user)):
+    """Return the currently authenticated user."""
+    return current_user

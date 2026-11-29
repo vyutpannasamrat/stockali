@@ -1,13 +1,10 @@
 FROM python:3.12-slim
 
-# Install system dependencies for PostGIS / psycopg2
-# Note: libgdal-dev is replaced with libgdal35t64 (runtime only) + libgeos-dev
-# to avoid pulling the full GDAL build toolchain into the image.
+# Install minimal system dependencies for psycopg2 and LightGBM (libgomp1)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     libpq-dev \
-    libgeos-dev \
-    libgdal-dev \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

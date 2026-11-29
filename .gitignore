@@ -19,6 +19,7 @@ frontend/.env.local
 
 # Docker volumes
 postgres_data/
+backend/ml_artifacts/
 
 # IDE
 .vscode/

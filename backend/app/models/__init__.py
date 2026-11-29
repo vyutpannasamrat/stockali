@@ -1,1 +1,22 @@
-"""Package init."""
+"""Export all ORM models for Alembic discovery."""
+from app.models.user import User
+from app.models.store import Store
+from app.models.product import Product
+from app.models.inventory import StoreProduct, InventorySnapshot
+from app.models.sales import Sale
+from app.models.customer_signal import CustomerEvent, RestockRequest
+from app.models.forecast import Forecast, ReplenishmentRecommendation, ModelExperiment
+
+__all__ = [
+    "User",
+    "Store",
+    "Product",
+    "StoreProduct",
+    "InventorySnapshot",
+    "Sale",
+    "CustomerEvent",
+    "RestockRequest",
+    "Forecast",
+    "ReplenishmentRecommendation",
+    "ModelExperiment",
+]

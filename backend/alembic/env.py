@@ -10,7 +10,7 @@ from alembic import context
 
 # Import all models so Alembic sees them
 from app.core.database import Base
-from app.models import user  # noqa: F401
+import app.models  # noqa: F401
 
 # this is the Alembic Config object
 config = context.config
@@ -23,10 +23,9 @@ target_metadata = Base.metadata
 
 
 def get_url():
-    """Get DB URL from app settings (overrides alembic.ini placeholder)."""
+    """Get async DB URL from app settings (overrides alembic.ini placeholder)."""
     from app.core.config import settings
-    # Alembic needs sync URL; replace asyncpg with psycopg2
-    return settings.database_url.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
+    return settings.database_url
 
 
 def run_migrations_offline() -> None:
