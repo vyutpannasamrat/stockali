@@ -692,6 +692,21 @@ async def update_pickup_status(
     pr = (await db.execute(select(PickupRequest).where(PickupRequest.id == pickup_id))).scalar_one_or_none()
     if not pr:
         raise HTTPException(status_code=404, detail="Pickup request not found")
+    allowed_transitions = {
+        "submitted": {"accepted", "declined", "packing", "ready", "cancelled", "expired"},
+        "accepted": {"packing", "ready", "collected", "cancelled", "expired"},
+        "packing": {"ready", "collected", "cancelled", "expired"},
+        "ready": {"collected", "cancelled", "expired"},
+        "collected": set(),
+        "declined": set(),
+        "cancelled": set(),
+        "expired": set(),
+    }
+    if body.status != pr.status and body.status not in allowed_transitions.get(pr.status, set()):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid pickup status transition from '{pr.status}' to '{body.status}'",
+        )
     pr.status = body.status
     if body.shopkeeper_notes is not None:
         pr.shopkeeper_notes = body.shopkeeper_notes
@@ -750,12 +765,26 @@ async def import_catalog_csv(
     current_user: User = Depends(require_roles("retailer", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    reader = csv.DictReader(io.StringIO(body.csv_text.strip()))
+    raw_csv = body.csv_text.strip()
+    if not raw_csv:
+        raise HTTPException(status_code=400, detail="CSV payload cannot be empty")
+    if len(raw_csv) > 1_000_000:
+        raise HTTPException(status_code=413, detail="CSV payload exceeds 1 MB limit")
+    reader = csv.DictReader(io.StringIO(raw_csv))
+    if not reader.fieldnames or "sku" not in [f.strip() for f in reader.fieldnames if f]:
+        raise HTTPException(status_code=400, detail="CSV must include a 'sku' header column")
     created, skipped_duplicates = 0, 0
     for row in reader:
         sku = (row.get("sku") or "").strip()
         if not sku:
             continue
+        try:
+            unit_price = Decimal(str(row.get("unit_price") or "100.00"))
+            unit_cost = Decimal(str(row.get("unit_cost") or "70.00"))
+            if unit_price <= 0 or unit_cost <= 0:
+                raise ValueError("Prices must be positive")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid numeric price/cost for SKU '{sku}'") from exc
         exists = (await db.execute(select(Product).where(Product.sku == sku))).scalar_one_or_none()
         if exists:
             skipped_duplicates += 1
@@ -768,8 +797,8 @@ async def import_catalog_csv(
                 brand=(row.get("brand") or None),
                 model_name=(row.get("model_name") or None),
                 barcode=(row.get("barcode") or None),
-                unit_price=Decimal(str(row.get("unit_price") or "100.00")),
-                unit_cost=Decimal(str(row.get("unit_cost") or "70.00")),
+                unit_price=unit_price,
+                unit_cost=unit_cost,
                 is_synthetic=False,
             )
         )

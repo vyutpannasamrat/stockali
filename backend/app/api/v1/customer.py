@@ -407,6 +407,13 @@ async def submit_shopping_list(
     ).scalar_one_or_none()
     if not sl:
         raise HTTPException(status_code=404, detail="Shopping list not found")
+    if sl.status == "submitted":
+        raise HTTPException(status_code=409, detail="Shopping list already submitted")
+    existing_pr = (
+        await db.execute(select(PickupRequest).where(PickupRequest.shopping_list_id == sl.id))
+    ).scalar_one_or_none()
+    if existing_pr:
+        raise HTTPException(status_code=409, detail="Pickup request already exists for this shopping list")
 
     items = (await db.execute(select(ShoppingListItem).where(ShoppingListItem.shopping_list_id == sl.id))).scalars().all()
     if not items:
