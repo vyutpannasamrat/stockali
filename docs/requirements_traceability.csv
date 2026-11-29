@@ -1,0 +1,17 @@
+Requirement_ID,Product_Area,Original_Requirement,Final_Status,Implementation_Location,Verification
+1.A.1,Customer,Sign up and log in,IMPLEMENTED & VERIFIED,/login + /api/v1/auth/*,test_api.py + test_v3_complete_platform.py
+1.A.2,Customer,Phone number or email verification,DEMO / SIMULATED,/account + POST /api/v1/customer/verify-contact (demo OTP 123456),test_v3_complete_platform.py
+1.A.3-10,Customer,Language location radius saved locations profile notifications privacy,IMPLEMENTED & VERIFIED,/account + /api/v1/customer/profile + /notifications,test_v3_complete_platform.py + browser
+1.B.1-11,Customer,Search by name brand model barcode autocomplete typo-tolerant categories filters sort,IMPLEMENTED & VERIFIED,/marketplace + GET /api/v1/products/*,test_v3_complete_platform.py
+1.C-F,Customer,Nearby store discovery map/list stock visibility price comparison store profile,IMPLEMENTED & VERIFIED,/map + /stores/[id] + /api/v1/products/compare,test_api.py + test_v3_complete_platform.py
+1.G-H,Customer,Store-specific shopping lists substitutions pickup lifecycle pay-at-store,IMPLEMENTED & VERIFIED,/shopping-lists + /api/v1/customer/shopping-lists + /pickups,test_v3_complete_platform.py + browser
+1.I-L,Customer,Out-of-stock notifications local trends store highlights notification centre,IMPLEMENTED & VERIFIED,/marketplace + /account + /api/v1/signals/* + /customer/*,test_streaming_lakehouse.py + test_v3_complete_platform.py
+2.A-B,Retailer,Verification docs staff roles retailer dashboard KPIs,IMPLEMENTED & VERIFIED,/dashboard + /retailer/operations + /api/v1/retailer/verification,test_v3_complete_platform.py + browser
+2.C-F,Retailer,Catalog CSV import/export duplicates batches FEFO expiry movements pricing,IMPLEMENTED & VERIFIED,/products + /inventory + /retailer/operations,test_v3_complete_platform.py + browser
+2.G-P,Retailer,Demand intelligence restock categories smart discounts highlights pickup orders,IMPLEMENTED & VERIFIED,/signals + /replenishment + /retailer/operations,test_v3_complete_platform.py + browser
+3.A-E,Shared,Shared catalog PostGIS distance Kafka/Outbox/Apicurio events notifications trust,IMPLEMENTED & VERIFIED,/api/v1/stores + /signals + outbox_events,test_streaming_lakehouse.py
+4.A,Admin,Admin login verification review suspend/reinstate stale inventory support settings audit,IMPLEMENTED & VERIFIED,/admin + /api/v1/admin/*,test_v3_complete_platform.py
+5.A,Data Science,ABC-XYZ segmentation turnover lost demand benchmarking anomalies,IMPLEMENTED & VERIFIED,/dashboard/command-center + /api/v1/ds/*,test_v3_complete_platform.py + browser
+5.B,Machine Learning,Seasonal Naive Croston SBA XGBoost LightGBM F0-F3 rolling-origin WAPE MASE,IMPLEMENTED & VERIFIED,/forecasts + /research + /api/v1/forecasts/*,test_evaluation.py + test_forecasters.py + test_m5.py
+5.C,Big Data,Kafka KRaft Apicurio MinIO Bronze/Silver/Gold Spark 4.3.0 batch + streaming,IMPLEMENTED & VERIFIED,spark/jobs/* + /api/v1/observability/*,test_spark_phase2.py + streaming recovery test
+5.D,GraphX,Scala 2.13 GraphX product-association store-product customer-interest + Explorer,IMPLEMENTED & VERIFIED,spark/graphx/* + /dashboard/graph-explorer + /api/v1/graphs/*,test_graphx_phase3.py + browser
