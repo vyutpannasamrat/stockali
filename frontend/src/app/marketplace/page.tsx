@@ -14,7 +14,7 @@ export default function MarketplacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  async function load(q?: string, cat?: string) {
+  async function load(q?: string, cat?: string): Promise<any[]> {
     setLoading(true);
     setError(null);
     try {
@@ -24,8 +24,10 @@ export default function MarketplacePage() {
       ]);
       setProducts(prods);
       if (!categories.length) setCategories(cats);
+      return prods;
     } catch {
       setError("Failed to load marketplace catalog.");
+      return [];
     } finally {
       setLoading(false);
     }
@@ -37,11 +39,10 @@ export default function MarketplacePage() {
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    await load(query, selectedCat);
-    // Log search signal for the first matched product if query is non-empty
-    if (query.trim() && products.length > 0) {
+    const prods = await load(query, selectedCat);
+    if (query.trim() && prods.length > 0) {
       recordCustomerEvent({
-        product_id: products[0].id,
+        product_id: prods[0].id,
         session_id: "web_customer_session",
         event_type: "search",
       }).catch(() => {});

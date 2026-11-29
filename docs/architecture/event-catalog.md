@@ -19,8 +19,8 @@ Every event conforms to:
 |---|---|---|---|
 | `stockali.sales.events` | `sales-event-v1` | `sale.recorded` | `POST /api/v1/sales` |
 | `stockali.inventory.events` | `inventory-event-v1` | `inventory.updated` | `PUT /api/v1/inventory/{store_id}/{product_id}` |
-| `stockali.customer.events` | `customer-search-v1` | `customer.search`, `customer.view` | `GET /api/v1/products?q=...`, `POST /api/v1/signals/events` |
+| `stockali.customer.events` | `customer-search-v1` | `customer.search`, `customer.view` | `POST /api/v1/signals/events` (`event_type=search` or `view`; `GET /products` is strictly read-only) |
 | `stockali.customer.events` | `oos-search-v1` | `customer.oos_search` | `POST /api/v1/signals/events` (`event_type=oos_search`) |
 | `stockali.restock.events` | `restock-request-v1` | `restock.requested` | `POST /api/v1/signals/restock-requests` |
-| `stockali.pickup.events` | `pickup-request-v1` | `pickup.unavailable` | `POST /api/v1/signals/events` (`event_type=unavailable_pickup`) |
+| `stockali.pickup.events` | `pickup-request-v1` | `pickup.unavailable` | `POST /api/v1/signals/events` (`event_type=unavailable_pickup`; full pickup-order CRUD is not in MVP) |
 | `stockali.events.dlq` | — | Invalid / malformed events | Routed by Kafka consumer on schema/JSON failure |

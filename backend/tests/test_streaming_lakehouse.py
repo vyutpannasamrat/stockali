@@ -26,7 +26,8 @@ from app.lakehouse.storage import (
     write_parquet_to_layer,
 )
 from app.main import app
-from app.models import Product, Store, StoreProduct
+from sqlalchemy import func, select
+from app.models import CustomerEvent, Product, Store, StoreProduct
 from app.models.observability import OutboxEvent
 from app.streaming.outbox import build_event_envelope, enqueue_outbox_event, flush_outbox
 from app.streaming.pipeline import (
@@ -108,12 +109,47 @@ async def test_real_business_workflows_outbox_kafka_and_medallion():
             sid, pid = str(sp.store_id), str(sp.product_id)
             orig_stock = sp.current_stock
 
-        # 1. Customer product search
+        # 1. HTTP GET /products?q=... must NOT mutate outbox_events or customer_events
+        async with AsyncSessionLocal() as s_chk:
+            outbox_before = (await s_chk.execute(select(func.count(OutboxEvent.id)))).scalar_one()
+            ev_before = (await s_chk.execute(select(func.count(CustomerEvent.id)))).scalar_one()
+
         r_search = await client.get("/api/v1/products", params={"q": "Milk"})
         assert r_search.status_code == 200
+        r_search_retry = await client.get("/api/v1/products", params={"q": "Milk"})
+        assert r_search_retry.status_code == 200
+
+        async with AsyncSessionLocal() as s_chk:
+            outbox_after = (await s_chk.execute(select(func.count(OutboxEvent.id)))).scalar_one()
+            ev_after = (await s_chk.execute(select(func.count(CustomerEvent.id)))).scalar_one()
+        assert outbox_after == outbox_before
+        assert ev_after == ev_before
+
+        # Explicit POST /signals/events captures search + deduplicates retries
+        uniq = uuid.uuid4().hex[:8]
+        r_srch_ev1 = await client.post(
+            "/api/v1/signals/events",
+            json={
+                "store_id": sid,
+                "product_id": pid,
+                "session_id": f"e2e_srch_{uniq}",
+                "event_type": "search",
+            },
+        )
+        assert r_srch_ev1.status_code == 201
+        r_srch_ev2 = await client.post(
+            "/api/v1/signals/events",
+            json={
+                "store_id": sid,
+                "product_id": pid,
+                "session_id": f"e2e_srch_{uniq}",
+                "event_type": "search",
+            },
+        )
+        assert r_srch_ev2.status_code == 201
+        assert r_srch_ev2.json()["id"] == r_srch_ev1.json()["id"]
 
         # 2. Customer OOS search + Unavailable Pickup
-        uniq = uuid.uuid4().hex[:8]
         r_oos = await client.post(
             "/api/v1/signals/events",
             json={

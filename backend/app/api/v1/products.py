@@ -1,7 +1,7 @@
 """Product Catalog & Availability Discovery endpoints."""
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from geoalchemy2.functions import ST_DWithin, ST_Distance, ST_GeogFromText
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,21 +10,19 @@ from app.core.database import get_db
 from app.core.security import require_roles
 from app.models import Product, Store, StoreProduct, User
 from app.schemas.product import ProductCreate, ProductResponse
-from app.streaming.outbox import enqueue_outbox_event, try_flush_outbox_background
-from app.streaming.pipeline import CUSTOMER_TOPIC
 
 router = APIRouter()
 
 
 @router.get("", response_model=list[ProductResponse])
 async def list_products(
-    background_tasks: BackgroundTasks,
     q: str | None = None,
     category: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
+    """Read-only product catalog search (HTTP GET safe; search analytics use POST /signals/events)."""
     stmt = select(Product)
     if q:
         pattern = f"%{q}%"
@@ -33,28 +31,6 @@ async def list_products(
         stmt = stmt.where(Product.category == category)
     stmt = stmt.order_by(Product.category, Product.name).offset(offset).limit(limit)
     products = (await db.execute(stmt)).scalars().all()
-
-    if q and q.strip():
-        enqueue_outbox_event(
-            db,
-            topic=CUSTOMER_TOPIC,
-            artifact_id="customer-search-v1",
-            event_type="customer.search",
-            aggregate_type="product_search",
-            aggregate_id=q.strip()[:64],
-            store_id=None,
-            product_id=products[0].id if products else None,
-            payload={
-                "session_id": "api_search",
-                "query": q.strip(),
-                "category": category,
-                "result_count": len(products),
-                "is_synthetic": True,
-            },
-        )
-        await db.commit()
-        background_tasks.add_task(try_flush_outbox_background)
-
     return [ProductResponse.model_validate(p) for p in products]
 
 
