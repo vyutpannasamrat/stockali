@@ -13,6 +13,7 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Network,
   Package,
   ShieldCheck,
   ShoppingBag,
@@ -30,6 +31,7 @@ const NAV_ITEMS = [
   { href: "/forecasts", label: "Forecasting", icon: TrendingUp, group: "Intelligence" },
   { href: "/replenishment", label: "Replenishment", icon: Compass, group: "Intelligence" },
   { href: "/research", label: "F2 vs F0+ Research", icon: FlaskConical, group: "Intelligence" },
+  { href: "/dashboard/graph-explorer", label: "Graph Explorer", icon: Network, group: "Intelligence" },
   { href: "/admin", label: "Admin & Quality", icon: ShieldCheck, group: "Admin" },
 ];
 

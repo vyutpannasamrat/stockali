@@ -214,3 +214,49 @@ export async function getAdminOverview() {
   const res = await api.get("/api/v1/analytics/admin/overview");
   return res.data;
 }
+
+// ── GraphX Intelligence (Phase 3) ─────────────────────────────────────────────
+export type GraphType = "product-association" | "store-product" | "customer-interest";
+
+export async function getGraphs() {
+  const res = await api.get("/api/v1/graphs");
+  return res.data;
+}
+
+export async function getGraphRuns(limit = 20) {
+  const res = await api.get("/api/v1/graphs/runs", { params: { limit } });
+  return res.data;
+}
+
+export async function getGraphSummary(graphType: GraphType, runId?: string) {
+  const res = await api.get(`/api/v1/graphs/${graphType}/summary`, {
+    params: runId ? { run_id: runId } : undefined,
+  });
+  return res.data;
+}
+
+export async function getGraphCommunities(graphType: GraphType, limit = 30) {
+  const res = await api.get(`/api/v1/graphs/${graphType}/communities`, { params: { limit } });
+  return res.data;
+}
+
+export async function getGraphSubgraph(
+  graphType: GraphType,
+  params?: {
+    community_id?: number;
+    vertex_type?: string;
+    min_weight?: number;
+    search?: string;
+    max_edges?: number;
+  }
+) {
+  const res = await api.get(`/api/v1/graphs/${graphType}/subgraph`, { params });
+  return res.data;
+}
+
+export async function getVertexNeighbors(graphType: GraphType, vertexId: string | number, limit = 50) {
+  const res = await api.get(`/api/v1/graphs/${graphType}/vertices/${vertexId}/neighbors`, {
+    params: { limit },
+  });
+  return res.data;
+}

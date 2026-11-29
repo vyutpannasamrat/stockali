@@ -33,6 +33,23 @@ RUN mkdir -p /opt/spark-jars /opt/spark-checkpoints /tmp/ivy && \
     cp /tmp/ivy/jars/*.jar /opt/spark-jars/ && \
     rm -rf /tmp/ivy /root/.ivy2
 
+# Add PostgreSQL JDBC driver + compile Scala 2.13 GraphX engine against Spark 4.3.0 JARs
+RUN curl -fL --retry 5 --retry-delay 3 -o /opt/spark-jars/postgresql-42.7.4.jar \
+      https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar
+
+RUN mkdir -p /tmp/scalac && \
+    curl -fL --retry 5 --retry-delay 3 -o /tmp/scalac/scala-compiler-2.13.18.jar \
+      https://repo1.maven.org/maven2/org/scala-lang/scala-compiler/2.13.18/scala-compiler-2.13.18.jar && \
+    curl -fL --retry 5 --retry-delay 3 -o /tmp/scalac/scala-reflect-2.13.18.jar \
+      https://repo1.maven.org/maven2/org/scala-lang/scala-reflect/2.13.18/scala-reflect-2.13.18.jar
+
+COPY graphx /opt/graphx-src
+RUN java -cp "/usr/local/lib/python3.12/dist-packages/pyspark/jars/*:/tmp/scalac/*" \
+      scala.tools.nsc.Main \
+      -usejavacp \
+      -d /opt/spark-jars/stockali-graphx_2.13-0.1.0.jar \
+      /opt/graphx-src/src/main/scala/com/stockali/graphx/*.scala
+
 COPY jobs /opt/spark-jobs
 
 CMD ["tail", "-f", "/dev/null"]
