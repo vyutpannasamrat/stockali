@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     data_is_synthetic: bool = True
     random_seed: int = 42
 
+    # V3 Lakehouse (MinIO)
+    minio_endpoint: str = "http://minio:9000"
+    minio_root_user: str = ""
+    minio_root_password: str = ""
+
+    # V3 Streaming (Kafka + Apicurio)
+    kafka_bootstrap_servers: str = "kafka:9092"
+    apicurio_registry_url: str = "http://apicurio:8080/apis/registry/v2"
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.cors_origins.split(",")]

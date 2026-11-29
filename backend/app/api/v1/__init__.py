@@ -10,6 +10,7 @@ from app.api.v1.sales import router as sales_router
 from app.api.v1.signals import router as signals_router
 from app.api.v1.forecasts import router as forecasts_router
 from app.api.v1.analytics import router as analytics_router
+from app.api.v1.observability import router as observability_router
 
 router = APIRouter()
 router.include_router(health_router, tags=["health"])
@@ -21,3 +22,4 @@ router.include_router(sales_router, prefix="/sales", tags=["sales"])
 router.include_router(signals_router, prefix="/signals", tags=["signals"])
 router.include_router(forecasts_router, prefix="/forecasts", tags=["forecasts"])
 router.include_router(analytics_router, prefix="/analytics", tags=["analytics"])
+router.include_router(observability_router, prefix="/observability", tags=["observability"])

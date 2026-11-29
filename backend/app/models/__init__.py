@@ -6,6 +6,12 @@ from app.models.inventory import StoreProduct, InventorySnapshot
 from app.models.sales import Sale
 from app.models.customer_signal import CustomerEvent, RestockRequest
 from app.models.forecast import Forecast, ReplenishmentRecommendation, ModelExperiment
+from app.models.observability import (
+    PipelineRun,
+    DataQualityCheck,
+    DeadLetterEvent,
+    DataLineage,
+)
 
 __all__ = [
     "User",
@@ -19,4 +25,8 @@ __all__ = [
     "Forecast",
     "ReplenishmentRecommendation",
     "ModelExperiment",
+    "PipelineRun",
+    "DataQualityCheck",
+    "DeadLetterEvent",
+    "DataLineage",
 ]
