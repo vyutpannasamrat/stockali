@@ -90,6 +90,25 @@ def mase(
     return float(np.mean(np.abs(yt - yp)) / scale)
 
 
+def per_series_mase(
+    series_triples: list[tuple[np.ndarray, np.ndarray, np.ndarray]],
+    seasonality: int = 7,
+) -> float:
+    """
+    Compute MASE per individual (store_id, product_id) series and return the macro mean
+    across series with non-zero in-sample seasonal scale. Prevents cross-series boundary
+    differences from corrupting the denominator.
+    """
+    scores = []
+    for yt, yp, ytr in series_triples:
+        val = mase(yt, yp, ytr, seasonality=seasonality)
+        if not np.isnan(val):
+            scores.append(val)
+    if not scores:
+        return float("nan")
+    return float(np.mean(scores))
+
+
 def relative_wape_improvement(baseline_wape: float, candidate_wape: float) -> float | None:
     """Percentage reduction in WAPE from baseline (e.g. F0+) to candidate (e.g. F2)."""
     if np.isnan(baseline_wape) or np.isnan(candidate_wape) or baseline_wape == 0:
@@ -103,17 +122,32 @@ def bootstrap_wape_ci(
     n_boot: int = 200,
     seed: int = 42,
 ) -> tuple[float | None, float | None]:
-    """95% bootstrap confidence interval for WAPE."""
+    """Moving-block bootstrap 95% CI for WAPE (default block_size=7 preserves weekly dependence)."""
+    return block_bootstrap_wape_ci(y_true, y_pred, block_size=7, n_boot=n_boot, seed=seed)
+
+
+def block_bootstrap_wape_ci(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    block_size: int = 7,
+    n_boot: int = 200,
+    seed: int = 42,
+) -> tuple[float | None, float | None]:
+    """Time-aware moving-block bootstrap 95% confidence interval for WAPE."""
     yt = np.asarray(y_true, dtype=float)
     yp = np.asarray(y_pred, dtype=float)
     n = len(yt)
     if n < 10 or np.sum(np.abs(yt)) == 0:
         return None, None
 
+    b = max(1, min(block_size, n))
+    n_blocks = max(1, (n + b - 1) // b)
+    max_start = max(1, n - b + 1)
     rng = np.random.default_rng(seed)
     scores = []
     for _ in range(n_boot):
-        idx = rng.integers(0, n, size=n)
+        starts = rng.integers(0, max_start, size=n_blocks)
+        idx = np.concatenate([np.arange(s, s + b) for s in starts])[:n]
         val = wape(yt[idx], yp[idx])
         if not np.isnan(val):
             scores.append(val)

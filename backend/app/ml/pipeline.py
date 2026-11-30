@@ -23,8 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.ml.evaluation import (
+    block_bootstrap_wape_ci,
     bootstrap_wape_ci,
     mase,
+    per_series_mase,
     relative_wape_improvement,
     rolling_origin_splits,
     wape,
@@ -181,7 +183,7 @@ def _evaluate_univariate_baselines(
     """Evaluate SeasonalNaive, Croston, and SBA on F0 using rolling-origin splits."""
     results = []
     for model_cls in (SeasonalNaiveForecaster, CrostonForecaster, SBAForecaster):
-        all_y_true, all_y_pred, all_y_train = [], [], []
+        all_y_true, all_y_pred, series_triples = [], [], []
         n_series = feat_panel.groupby(["store_id", "product_id"]).ngroups
         n_folds_used = 0
 
@@ -196,14 +198,13 @@ def _evaluate_univariate_baselines(
                 preds = m.predict(horizon=len(y_te))
                 all_y_true.append(y_te)
                 all_y_pred.append(preds)
-                all_y_train.append(y_tr)
+                series_triples.append((y_te, preds, y_tr))
 
         yt = np.concatenate(all_y_true)
         yp = np.concatenate(all_y_pred)
-        ytr = np.concatenate(all_y_train)
         w = wape(yt, yp)
-        ms = mase(yt, yp, ytr, seasonality=7)
-        ci_l, ci_u = bootstrap_wape_ci(yt, yp, seed=settings.random_seed)
+        ms = per_series_mase(series_triples, seasonality=7)
+        ci_l, ci_u = block_bootstrap_wape_ci(yt, yp, block_size=7, seed=settings.random_seed)
         errors = yt - yp
         err_summary = {
             "mean": round(float(np.mean(errors)), 4),
@@ -253,7 +254,7 @@ def _evaluate_tree_tier(
     tier_df = feat_panel[["store_id", "product_id", "date", "units_sold"] + allowed_cols].copy()
 
     folds = list(rolling_origin_splits(tier_df["date"], n_splits=n_splits, horizon=horizon))
-    all_y_true, all_y_pred, all_y_train = [], [], []
+    all_y_true, all_y_pred, series_triples = [], [], []
 
     for train_mask, test_mask in folds:
         tr_df = tier_df.loc[train_mask]
@@ -267,6 +268,7 @@ def _evaluate_tree_tier(
             .groupby(["store_id", "product_id"], as_index=False)
             .last()
         )
+        fold_preds_parts = []
         for target_dt, grp_te in te_df.groupby("date", sort=True):
             t_date = pd.Timestamp(target_dt).date()
             step_origin = build_fixed_origin_horizon_features(origin_rows, t_date)
@@ -280,7 +282,21 @@ def _evaluate_tree_tier(
             preds = m.predict(merged[allowed_cols])
             all_y_true.append(merged["units_sold"].values)
             all_y_pred.append(preds)
-        all_y_train.append(tr_df["units_sold"].values)
+            fold_preds_parts.append(
+                pd.DataFrame({
+                    "store_id": merged["store_id"].values,
+                    "product_id": merged["product_id"].values,
+                    "yt": merged["units_sold"].values,
+                    "yp": preds,
+                })
+            )
+        if fold_preds_parts:
+            fold_eval_df = pd.concat(fold_preds_parts, ignore_index=True)
+            tr_by_series = {k: g["units_sold"].values for k, g in tr_df.groupby(["store_id", "product_id"])}
+            for (sid, pid), s_grp in fold_eval_df.groupby(["store_id", "product_id"]):
+                y_tr_s = tr_by_series.get((sid, pid))
+                if y_tr_s is not None and len(y_tr_s) > 0:
+                    series_triples.append((s_grp["yt"].values, s_grp["yp"].values, y_tr_s))
 
     # Fit final model on full available history for live forecasting
     final_model = model_cls(tier=tier, random_state=seed)
@@ -288,10 +304,9 @@ def _evaluate_tree_tier(
 
     yt = np.concatenate(all_y_true) if all_y_true else np.array([], dtype=float)
     yp = np.concatenate(all_y_pred) if all_y_pred else np.array([], dtype=float)
-    ytr = np.concatenate(all_y_train) if all_y_train else np.array([], dtype=float)
     w = wape(yt, yp) if len(yt) > 0 else float("nan")
-    ms = mase(yt, yp, ytr, seasonality=7) if len(yt) > 0 and len(ytr) > 0 else float("nan")
-    ci_l, ci_u = bootstrap_wape_ci(yt, yp, seed=seed) if len(yt) > 0 else (None, None)
+    ms = per_series_mase(series_triples, seasonality=7) if series_triples else float("nan")
+    ci_l, ci_u = block_bootstrap_wape_ci(yt, yp, block_size=7, seed=seed) if len(yt) > 0 else (None, None)
     errors = yt - yp if len(yt) > 0 else np.array([0.0])
     err_summary = {
         "mean": round(float(np.mean(errors)), 4),

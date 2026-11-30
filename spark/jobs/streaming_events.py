@@ -159,7 +159,11 @@ def run_streaming(available_now: bool = False, max_seconds: int = 0) -> dict:
             details={"batch_id": batch_id, "rejected_uri": rejected_stream_path},
         )
 
-    # Watermarked & deduplicated valid stream
+    # Watermarked & deduplicated valid stream:
+    # - Event-time: `event_ts_utc` (from envelope `event_timestamp`); ingestion-time: `kafka_timestamp`.
+    # - Watermark policy: 10-minute bounded lateness for real-time micro-batch deduplication.
+    # - Late events arriving >10m after watermark are dropped from the streaming state store and
+    #   reconciled authoritatively by the idempotent batch job (`batch_events.py`).
     df_valid_stream = (
         df_parsed.filter(F.col("is_valid_envelope"))
         .withWatermark("event_ts_utc", "10 minutes")

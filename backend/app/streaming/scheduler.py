@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 _scheduler_lock = asyncio.Lock()
 _scheduler_task: asyncio.Task | None = None
 _last_triggered_at: datetime | None = None
+_last_success_at: datetime | None = None
+_last_failure_at: datetime | None = None
+_last_error: str | None = None
+_last_duration_ms: int | None = None
 _last_status: str = "idle"
 
 
@@ -32,8 +36,13 @@ def get_scheduler_status() -> dict[str, Any]:
         "enabled": settings.pipeline_scheduler_enabled,
         "interval_seconds": settings.pipeline_scheduler_interval_seconds,
         "is_running": _scheduler_lock.locked(),
+        "lock_scope": "process_local_single_worker",
         "last_status": _last_status,
         "last_triggered_at": _last_triggered_at.isoformat() if _last_triggered_at else None,
+        "last_success_at": _last_success_at.isoformat() if _last_success_at else None,
+        "last_failure_at": _last_failure_at.isoformat() if _last_failure_at else None,
+        "last_error": _last_error,
+        "last_duration_ms": _last_duration_ms,
         "next_run_at": next_run_at,
         "spark_command": "docker exec stockali_spark python3 /opt/spark-jobs/batch_analytics.py",
     }
@@ -51,7 +60,7 @@ async def run_scheduled_pipeline(
     3. Optionally run Bronze -> Silver -> Gold Medallion aggregation.
     Protected by an overlap lock so concurrent triggers skip cleanly.
     """
-    global _last_triggered_at, _last_status
+    global _last_triggered_at, _last_success_at, _last_failure_at, _last_error, _last_duration_ms, _last_status
 
     if _scheduler_lock.locked():
         return {
@@ -115,6 +124,9 @@ async def run_scheduled_pipeline(
             )
             await db.commit()
             _last_status = "succeeded"
+            _last_success_at = finished_at
+            _last_error = None
+            _last_duration_ms = duration_ms
 
             return {
                 "run_id": str(run_row.id),
@@ -134,6 +146,9 @@ async def run_scheduled_pipeline(
             run_row.finished_at = finished_at
             await db.commit()
             _last_status = "failed"
+            _last_failure_at = finished_at
+            _last_error = str(exc)[:500]
+            _last_duration_ms = int((finished_at - started_at).total_seconds() * 1000)
             logger.exception("Scheduled pipeline cycle failed")
             return {
                 "run_id": str(run_row.id),
