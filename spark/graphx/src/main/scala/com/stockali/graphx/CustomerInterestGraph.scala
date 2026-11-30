@@ -3,6 +3,7 @@ package com.stockali.graphx
 import org.apache.spark.graphx._
 import org.apache.spark.graphx.lib.LabelPropagation
 import org.apache.spark.sql.{SparkSession, functions => F}
+import org.apache.spark.storage.StorageLevel
 
 case class CustomerInterestVertexRow(
   vertex_id: Long,
@@ -43,12 +44,15 @@ object CustomerInterestGraph {
     case _                    => 1.0
   }
 
+  private val UnmetTypes = Set("oos_search", "notify_me", "restock", "unavailable_pickup")
+  private val NumPartitions = 8
+
   def run(spark: SparkSession): GraphRunSummary = {
     val t0 = System.currentTimeMillis()
     val runId = GraphUtils.newRunId()
     import spark.implicits._
 
-    val prodsDf = GraphUtils.readTable(spark, "(SELECT id::text AS product_id, name, category FROM products) p").cache()
+    val prodsDf = GraphUtils.readTable(spark, "(SELECT id::text AS product_id, name, category FROM products) p")
     val ceDf = GraphUtils.readTable(
       spark,
       "(SELECT session_id, product_id::text AS product_id, event_type, COUNT(*)::bigint AS cnt FROM customer_events WHERE product_id IS NOT NULL AND session_id IS NOT NULL GROUP BY 1, 2, 3) ce"
@@ -58,76 +62,97 @@ object CustomerInterestGraph {
       "(SELECT COALESCE(session_id, 'anon_' || id::text) AS session_id, product_id::text AS product_id, 'restock'::text AS event_type, COUNT(*)::bigint AS cnt FROM restock_requests GROUP BY 1, 2, 3) rr"
     )
 
-    val allInteractions = ceDf.unionByName(rrDf).collect()
+    // Broadcast only the small product lookup map (~1.1K products) instead of collecting 80K+ edges to driver.
     val prodsMap = prodsDf.collect().map(r => r.getString(0) -> (r.getString(1), r.getString(2))).toMap
+    val prodsNameBc = spark.sparkContext.broadcast(prodsMap.view.mapValues(_._1).toMap)
 
-    // Aggregate by (pseudonymous session, product_id) without ever exposing raw session_id or user_id
-    val grouped = allInteractions.groupBy { r =>
-      (GraphUtils.pseudonymizeSession(r.getString(0)), r.getString(1))
-    }
+    // Aggregate by (pseudonymous session, product_id) distributedly without driver-side collect/parallelize.
+    val groupedRdd = ceDf.unionByName(rrDf).rdd
+      .map { r =>
+        val sessHash = GraphUtils.pseudonymizeSession(r.getString(0))
+        val pid = r.getString(1)
+        val evType = r.getString(2)
+        val cnt = r.getLong(3)
+        val weight = weightForType(evType) * cnt.toDouble
+        val unmet = UnmetTypes.contains(evType)
+        ((sessHash, pid), (Set(evType), cnt, weight, unmet))
+      }
+      .reduceByKey(
+        (a, b) => (a._1 ++ b._1, a._2 + b._2, a._3 + b._3, a._4 || b._4),
+        NumPartitions
+      )
+      .persist(StorageLevel.MEMORY_AND_DISK)
 
-    val sessionSet = grouped.keys.map(_._1).toSet
-    val sc = spark.sparkContext
-
-    val sessVerts = sessionSet.toSeq.map { sessHash =>
+    val sessVertsRdd = groupedRdd.keys.map(_._1).distinct(NumPartitions).map { sessHash =>
       (GraphUtils.vertexId("session", sessHash), (sessHash, "session", sessHash, "pseudonymous_session"))
     }
-    val prodVerts = prodsMap.toSeq.map { case (pid, (name, cat)) =>
-      (GraphUtils.vertexId("product", pid), (pid, "product", name, cat))
+    val prodVertsRdd = prodsDf.rdd.map { r =>
+      val pid = r.getString(0)
+      (GraphUtils.vertexId("product", pid), (pid, "product", r.getString(1), r.getString(2)))
     }
-    val verticesRdd = sc.parallelize(sessVerts ++ prodVerts)
+    val verticesRdd = sessVertsRdd.union(prodVertsRdd).coalesce(NumPartitions)
 
-    val edgeObjs = grouped.toSeq.map { case ((sessHash, pid), rows) =>
-      val types = rows.map(_.getString(2)).distinct.sorted.mkString(",")
-      val cnt = rows.map(_.getLong(3)).sum
-      val weight = rows.map(r => weightForType(r.getString(2)) * r.getLong(3).toDouble).sum
-      val unmet = rows.exists(r => Set("oos_search", "notify_me", "restock", "unavailable_pickup").contains(r.getString(2)))
+    val edgesRdd = groupedRdd.map { case ((sessHash, pid), (types, cnt, weight, unmet)) =>
+      val typesStr = types.toSeq.sorted.mkString(",")
       Edge(
         GraphUtils.vertexId("session", sessHash),
         GraphUtils.vertexId("product", pid),
-        (sessHash, pid, types, cnt, weight, unmet)
+        (sessHash, pid, typesStr, cnt, weight, unmet)
       )
     }
-    val edgesRdd = sc.parallelize(edgeObjs)
-    val graph = Graph(verticesRdd, edgesRdd).cache()
 
-    val cc = graph.connectedComponents().vertices.collectAsMap()
-    val deg = graph.degrees.collectAsMap()
-    val wDeg = graph.aggregateMessages[Double](
+    val graph = Graph(
+      verticesRdd,
+      edgesRdd,
+      ("", "unknown", "", ""),
+      StorageLevel.MEMORY_AND_DISK,
+      StorageLevel.MEMORY_AND_DISK
+    ).partitionBy(PartitionStrategy.EdgePartition2D, NumPartitions).persist(StorageLevel.MEMORY_AND_DISK)
+
+    val ccVertices = graph.connectedComponents().vertices
+    val degVertices = graph.degrees
+    val wDegVertices = graph.aggregateMessages[Double](
       ctx => {
         ctx.sendToSrc(ctx.attr._5)
         ctx.sendToDst(ctx.attr._5)
       },
       _ + _
-    ).collectAsMap()
-    val lp = LabelPropagation.run(graph, 8).vertices.collectAsMap()
+    )
+    val lpVertices = LabelPropagation.run(graph, 8).vertices
 
-    val vertexRows = (sessVerts ++ prodVerts).map { case (vid, (eid, vtype, label, cat)) =>
-      val d = deg.getOrElse(vid, 0)
-      CustomerInterestVertexRow(
-        vertex_id = vid,
-        entity_id = eid,
-        vertex_type = vtype,
-        label = label,
-        category = cat,
-        degree = d,
-        weighted_degree = wDeg.getOrElse(vid, 0.0),
-        component_id = cc.getOrElse(vid, vid),
-        community_id = lp.getOrElse(vid, vid),
-        is_isolated = (d == 0)
-      )
-    }
+    // Join all computed vertex attributes distributedly (zero 80K-vertex collectAsMap on driver).
+    val vertexRowsRdd = graph.vertices
+      .leftOuterJoin(degVertices)
+      .leftOuterJoin(wDegVertices)
+      .leftOuterJoin(ccVertices)
+      .leftOuterJoin(lpVertices)
+      .map { case (vid, (((((eid, vtype, label, cat), degOpt), wDegOpt), ccOpt), lpOpt)) =>
+        val d = degOpt.getOrElse(0)
+        CustomerInterestVertexRow(
+          vertex_id = vid,
+          entity_id = eid,
+          vertex_type = vtype,
+          label = label,
+          category = cat,
+          degree = d,
+          weighted_degree = wDegOpt.getOrElse(0.0),
+          component_id = ccOpt.getOrElse(vid),
+          community_id = lpOpt.getOrElse(vid),
+          is_isolated = (d == 0)
+        )
+      }
 
-    val edgeRows = edgeObjs.map { e =>
-      val (sessHash, pid, types, cnt, weight, unmet) = e.attr
+    val edgeRowsRdd = graph.edges.map { e =>
+      val (sessHash, pid, typesStr, cnt, weight, unmet) = e.attr
+      val prodLabel = prodsNameBc.value.getOrElse(pid, pid)
       CustomerInterestEdgeRow(
         src_vertex_id = e.srcId,
         dst_vertex_id = e.dstId,
         src_entity_id = sessHash,
         dst_entity_id = pid,
         src_label = sessHash,
-        dst_label = prodsMap.get(pid).map(_._1).getOrElse(pid),
-        interaction_types = types,
+        dst_label = prodLabel,
+        interaction_types = typesStr,
         interaction_count = cnt,
         signal_weight = weight,
         has_unmet_demand = unmet
@@ -138,8 +163,25 @@ object CustomerInterestGraph {
     val runPath = s"$base/runs/$runId"
     val latestPath = s"$base/latest"
 
-    val vDf = vertexRows.toDF()
-    val eDf = edgeRows.toDF()
+    val vDf = vertexRowsRdd.toDF().persist(StorageLevel.MEMORY_AND_DISK)
+    val eDf = edgeRowsRdd.toDF().persist(StorageLevel.MEMORY_AND_DISK)
+
+    // Materialize vDf and eDf before releasing GraphX RDDs.
+    val statsRow = vDf.agg(
+      F.count("*").alias("v_count"),
+      F.countDistinct("component_id").alias("comp_count"),
+      F.sum(F.when(F.col("is_isolated"), 1L).otherwise(0L)).alias("iso_count"),
+      F.countDistinct("community_id").alias("comm_count")
+    ).first()
+    val vCount = statsRow.getLong(0)
+    val compCount = statsRow.getLong(1)
+    val isoCount = if (statsRow.isNullAt(2)) 0L else statsRow.getLong(2)
+    val commCount = statsRow.getLong(3)
+    val eCount = eDf.count()
+
+    graph.unpersist(blocking = false)
+    groupedRdd.unpersist(blocking = false)
+
     val commDf = vDf.filter(F.col("vertex_type") === "product")
       .groupBy("community_id")
       .agg(
@@ -152,13 +194,11 @@ object CustomerInterestGraph {
     GraphUtils.writeDualParquet(eDf, s"$runPath/edges", s"$latestPath/edges")
     GraphUtils.writeDualParquet(commDf, s"$runPath/communities", s"$latestPath/communities")
 
-    val vCount = vertexRows.size.toLong
-    val eCount = edgeRows.size.toLong
-    val compCount = vertexRows.map(_.component_id).distinct.size.toLong
-    val isoCount = vertexRows.count(_.is_isolated).toLong
-    val commCount = vertexRows.map(_.community_id).distinct.size.toLong
-    val elapsed = System.currentTimeMillis() - t0
+    vDf.unpersist(blocking = false)
+    eDf.unpersist(blocking = false)
+    prodsNameBc.unpersist(blocking = false)
 
+    val elapsed = System.currentTimeMillis() - t0
     val summary = GraphRunSummary(
       run_id = runId,
       graph_type = "customer-interest",
@@ -170,14 +210,12 @@ object CustomerInterestGraph {
       isolated_vertex_count = isoCount,
       community_count = commCount,
       execution_ms = elapsed,
-      algorithm_params = """{"weights":{"view":1.0,"search":1.5,"oos_search":2.5,"restock":3.0,"unavailable_pickup":3.0},"label_propagation_max_steps":8}""",
+      algorithm_params = """{"weights":{"view":1.0,"search":1.5,"oos_search":2.5,"restock":3.0,"unavailable_pickup":3.0},"label_propagation_max_steps":8,"partitions":8}""",
       output_uri = latestPath,
       notes = "Privacy-preserving bipartite session-product interest graph. All session_ids are SHA-256 pseudonymized (sess_<12hex>); zero PII or user_ids stored."
     )
     GraphUtils.writeDualParquet(Seq(summary).toDF(), s"$runPath/summary", s"$latestPath/summary")
     GraphUtils.appendRunSummary(spark, summary)
-    prodsDf.unpersist()
-    graph.unpersist()
     summary
   }
 }

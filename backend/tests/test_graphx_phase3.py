@@ -88,18 +88,25 @@ async def test_graph_api_endpoints_pagination_neighbors_and_rbac():
         assert len(r_runs.json()["runs"]) >= 3
 
         # Summary, vertices pagination, edges, communities, neighbors, bounded subgraph
+        async with AsyncSessionLocal() as db:
+            n_stores = (await db.execute(select(func.count(Store.id)))).scalar_one()
+            n_products = (await db.execute(select(func.count(Product.id)))).scalar_one()
+            n_sp = (await db.execute(select(func.count(StoreProduct.id)))).scalar_one()
+        expected_verts = n_stores + n_products
+
         r_sum = await client.get("/api/v1/graphs/store-product/summary", headers=hdr)
         assert r_sum.status_code == 200
-        assert r_sum.json()["summary"]["vertex_count"] == 28
-        assert r_sum.json()["summary"]["edge_count"] == 132
+        assert r_sum.json()["summary"]["vertex_count"] == expected_verts
+        assert r_sum.json()["summary"]["edge_count"] == n_sp
 
-        r_verts = await client.get("/api/v1/graphs/store-product/vertices?limit=5&offset=0", headers=hdr)
+        r_verts = await client.get("/api/v1/graphs/store-product/vertices?limit=20&offset=0", headers=hdr)
         assert r_verts.status_code == 200
         v_data = r_verts.json()
-        assert len(v_data["items"]) == 5
-        assert v_data["total"] == 28
+        assert len(v_data["items"]) == 20
+        assert v_data["total"] == expected_verts
 
-        first_vid = v_data["items"][0]["vertex_id"]
+        connected_v = next((it for it in v_data["items"] if not it.get("is_isolated")), v_data["items"][0])
+        first_vid = connected_v["vertex_id"]
         r_neigh = await client.get(f"/api/v1/graphs/store-product/vertices/{first_vid}/neighbors", headers=hdr)
         assert r_neigh.status_code == 200
         assert len(r_neigh.json()["neighbors"]) >= 1
