@@ -54,6 +54,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_replenishment_run_id", table_name="replenishment_recommendations")
+    op.execute("UPDATE replenishment_recommendations SET forecast_demand_lead_time = 0.0 WHERE forecast_demand_lead_time IS NULL")
     op.alter_column("replenishment_recommendations", "forecast_demand_lead_time", existing_type=sa.Float(), nullable=False)
     op.drop_column("replenishment_recommendations", "unavailable_reason")
     op.drop_column("replenishment_recommendations", "forecast_status")
@@ -65,6 +66,8 @@ def downgrade() -> None:
     op.drop_column("forecasts", "run_id")
 
     op.drop_index("ix_model_experiments_run_id", table_name="model_experiments")
+    op.execute("UPDATE model_experiments SET mase = 0.0 WHERE mase IS NULL")
+    op.execute("UPDATE model_experiments SET wape = 0.0 WHERE wape IS NULL")
     op.alter_column("model_experiments", "mase", existing_type=sa.Float(), nullable=False)
     op.alter_column("model_experiments", "wape", existing_type=sa.Float(), nullable=False)
     op.drop_column("model_experiments", "evaluation_status")

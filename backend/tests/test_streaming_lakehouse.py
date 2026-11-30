@@ -98,6 +98,12 @@ async def test_real_business_workflows_outbox_kafka_and_medallion():
         )
         assert ret_login.status_code == 200
         ret_hdr = {"Authorization": f"Bearer {ret_login.json()['access_token']}"}
+        cust_login = await client.post(
+            "/api/v1/auth/login",
+            data={"username": "customer1", "password": "stockali123"},
+        )
+        assert cust_login.status_code == 200
+        cust_hdr = {"Authorization": f"Bearer {cust_login.json()['access_token']}"}
 
         # Pick a store + product with stock
         async with AsyncSessionLocal() as session:
@@ -169,6 +175,7 @@ async def test_real_business_workflows_outbox_kafka_and_medallion():
                 "session_id": f"e2e_pk_{uniq}",
                 "event_type": "unavailable_pickup",
             },
+            headers=cust_hdr,
         )
         assert r_pk.status_code == 201
 
@@ -176,6 +183,7 @@ async def test_real_business_workflows_outbox_kafka_and_medallion():
         r_rr = await client.post(
             "/api/v1/signals/restock-requests",
             json={"store_id": sid, "product_id": pid, "session_id": f"e2e_rr_{uniq}"},
+            headers=cust_hdr,
         )
         assert r_rr.status_code == 201
 

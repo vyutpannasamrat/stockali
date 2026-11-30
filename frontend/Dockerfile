@@ -1,7 +1,7 @@
 FROM node:24-slim
 
-# Install pnpm
-RUN npm install -g pnpm
+# Install trusted CA certificates and pnpm
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* && npm install -g pnpm
 
 WORKDIR /app
 
