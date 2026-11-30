@@ -23,62 +23,72 @@ async def get_abc_xyz_segmentation(
 ):
     """Compute real ABC (revenue Pareto) and XYZ (demand CV) segmentation from historical sales."""
     accessible = await get_accessible_store_ids(db, current_user)
-    stmt = (
+    daily_stmt = (
         select(
-            Product.id,
-            Product.name,
-            Product.category,
-            Sale.sale_date,
+            Product.id.label("product_id"),
+            Product.name.label("name"),
+            Product.category.label("category"),
+            Sale.sale_date.label("sale_date"),
             func.sum(Sale.units_sold).label("units"),
             func.sum(Sale.revenue).label("rev"),
         )
         .join(Sale, Sale.product_id == Product.id)
     )
     if accessible is not None:
-        stmt = stmt.where(Sale.store_id.in_(accessible))
-    stmt = stmt.group_by(Product.id, Product.name, Product.category, Sale.sale_date)
-    rows = (await db.execute(stmt)).all()
+        daily_stmt = daily_stmt.where(Sale.store_id.in_(accessible))
+    daily_cte = daily_stmt.group_by(Product.id, Product.name, Product.category, Sale.sale_date).cte("daily_sales")
+
+    agg_stmt = (
+        select(
+            daily_cte.c.product_id,
+            daily_cte.c.name,
+            daily_cte.c.category,
+            func.sum(daily_cte.c.rev).label("total_revenue"),
+            func.sum(daily_cte.c.units).label("total_units"),
+            func.avg(daily_cte.c.units).label("mean_daily"),
+            func.coalesce(func.stddev_samp(daily_cte.c.units), 0.0).label("std_daily"),
+        )
+        .group_by(daily_cte.c.product_id, daily_cte.c.name, daily_cte.c.category)
+        .order_by(func.sum(daily_cte.c.rev).desc())
+    )
+    rows = (await db.execute(agg_stmt)).all()
     if not rows:
         return {"items": [], "matrix_counts": {}}
 
-    df = pd.DataFrame(rows, columns=["product_id", "name", "category", "sale_date", "units", "rev"])
-    df["units"] = df["units"].astype(float)
-    df["rev"] = df["rev"].astype(float)
+    total_rev = max(1e-6, sum(float(r.total_revenue or 0) for r in rows))
+    cum_rev = 0.0
+    matrix: dict[str, int] = {}
+    items = []
+    for r in rows:
+        rev = float(r.total_revenue or 0)
+        units = int(r.total_units or 0)
+        mean_d = float(r.mean_daily or 0)
+        std_d = float(r.std_daily or 0)
+        cv = std_d / (mean_d + 1e-6)
+        cum_rev += rev
+        cum_share = cum_rev / total_rev
+        abc = "A" if cum_share <= 0.70 else ("B" if cum_share <= 0.90 else "C")
+        xyz = "X" if cv <= 0.5 else ("Y" if cv <= 1.0 else "Z")
+        seg = abc + xyz
+        matrix[seg] = matrix.get(seg, 0) + 1
+        items.append(
+            {
+                "product_id": str(r.product_id),
+                "name": r.name,
+                "category": r.category,
+                "total_revenue": round(rev, 2),
+                "total_units": units,
+                "cv": round(cv, 3),
+                "abc_class": abc,
+                "xyz_class": xyz,
+                "segment": seg,
+            }
+        )
 
-    agg = df.groupby(["product_id", "name", "category"], as_index=False).agg(
-        total_revenue=("rev", "sum"),
-        total_units=("units", "sum"),
-        mean_daily=("units", "mean"),
-        std_daily=("units", "std"),
-    )
-    agg["std_daily"] = agg["std_daily"].fillna(0.0)
-    agg["cv"] = agg["std_daily"] / (agg["mean_daily"] + 1e-6)
-    agg = agg.sort_values("total_revenue", ascending=False).reset_index(drop=True)
-
-    total_rev = max(1e-6, float(agg["total_revenue"].sum()))
-    agg["cum_share"] = agg["total_revenue"].cumsum() / total_rev
-    agg["abc_class"] = np.where(agg["cum_share"] <= 0.70, "A", np.where(agg["cum_share"] <= 0.90, "B", "C"))
-    agg["xyz_class"] = np.where(agg["cv"] <= 0.5, "X", np.where(agg["cv"] <= 1.0, "Y", "Z"))
-    agg["segment"] = agg["abc_class"] + agg["xyz_class"]
-
-    matrix = agg["segment"].value_counts().to_dict()
     return {
         "total_revenue": round(total_rev, 2),
-        "matrix_counts": {k: int(v) for k, v in matrix.items()},
-        "items": [
-            {
-                "product_id": str(r["product_id"]),
-                "name": r["name"],
-                "category": r["category"],
-                "total_revenue": round(float(r["total_revenue"]), 2),
-                "total_units": int(r["total_units"]),
-                "cv": round(float(r["cv"]), 3),
-                "abc_class": r["abc_class"],
-                "xyz_class": r["xyz_class"],
-                "segment": r["segment"],
-            }
-            for _, r in agg.iterrows()
-        ],
+        "matrix_counts": matrix,
+        "items": items,
     }
 
 

@@ -1,23 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Play } from "lucide-react";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
-import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
+import { INTEL_SURFACE } from "@/lib/theme";
+
+const ForecastChart = dynamic(
+  () => import("@/components/charts/ForecastChart").then((m) => m.ForecastChart),
+  {
+    ssr: false,
+    loading: () => <div className="h-80 w-full rounded-lg bg-slate-800/50 animate-pulse" />,
+  }
+);
 import {
   generateForecasts,
   getApiErrorMessage,
@@ -233,40 +231,7 @@ export default function ForecastsPage() {
           </div>
         </div>
 
-        <div className="h-80 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke={INTEL_CHART.grid} />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
-              <YAxis tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
-              <Tooltip contentStyle={INTEL_CHART.tooltipStyle} />
-              <Legend wrapperStyle={{ color: "#cbd5e1", fontSize: "12px" }} />
-              <Area
-                type="monotone"
-                dataKey="confidence_range"
-                fill="#1e3a8a"
-                fillOpacity={0.45}
-                stroke="none"
-                name="Residual Interval"
-              />
-              <Line
-                type="monotone"
-                dataKey="observed_sales"
-                stroke="#34d399"
-                strokeWidth={2}
-                dot={false}
-                name="Observed Sales"
-              />
-              <Line
-                type="monotone"
-                dataKey="predicted_units"
-                stroke="#38bdf8"
-                strokeWidth={2.5}
-                name="Estimated Demand (Forecast)"
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
+        <ForecastChart chartData={chartData} />
       </div>
       )}
 

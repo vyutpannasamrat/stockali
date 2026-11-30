@@ -91,7 +91,10 @@ async def get_model_performance(db: AsyncSession = Depends(get_db)):
     rows = (
         await db.execute(
             select(ModelExperiment).order_by(
-                ModelExperiment.model_name, ModelExperiment.model_tier
+                ModelExperiment.n_series.desc(),
+                ModelExperiment.evaluated_at.desc(),
+                ModelExperiment.model_name,
+                ModelExperiment.model_tier,
             )
         )
     ).scalars().all()
@@ -111,7 +114,8 @@ async def get_feature_importance(
                 ModelExperiment.model_tier == model_tier,
                 ModelExperiment.model_name == model_name,
             )
-            .order_by(ModelExperiment.evaluated_at.desc())
+            .order_by(ModelExperiment.n_series.desc(), ModelExperiment.evaluated_at.desc())
+            .limit(1)
         )
     ).scalar_one_or_none()
 
@@ -141,7 +145,10 @@ async def compare_tiers(db: AsyncSession = Depends(get_db)):
     rows = (
         await db.execute(
             select(ModelExperiment).order_by(
-                ModelExperiment.model_name, ModelExperiment.model_tier
+                ModelExperiment.n_series.desc(),
+                ModelExperiment.evaluated_at.desc(),
+                ModelExperiment.model_name,
+                ModelExperiment.model_tier,
             )
         )
     ).scalars().all()

@@ -6,6 +6,7 @@ import io
 import json
 import secrets
 import uuid
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -288,6 +289,8 @@ async def invite_store_staff(
 @router.get("/batches")
 async def list_batches(
     store_id: uuid.UUID | None = None,
+    limit: int = Query(default=200, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(require_roles("retailer", "staff", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -297,6 +300,8 @@ async def list_batches(
         .join(Store, InventoryBatch.store_id == Store.id)
         .join(Product, InventoryBatch.product_id == Product.id)
         .order_by(InventoryBatch.expiry_date.asc().nullslast())
+        .limit(limit)
+        .offset(offset)
     )
     if accessible is not None:
         stmt = stmt.where(InventoryBatch.store_id.in_(accessible))
@@ -532,6 +537,8 @@ async def reconfirm_inventory(
 @router.get("/prices")
 async def list_prices(
     store_id: uuid.UUID | None = None,
+    limit: int = Query(default=200, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(require_roles("retailer", "staff", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -541,6 +548,8 @@ async def list_prices(
         .join(Store, PriceRecord.store_id == Store.id)
         .join(Product, PriceRecord.product_id == Product.id)
         .order_by(Store.name, Product.name)
+        .limit(limit)
+        .offset(offset)
     )
     if accessible is not None:
         stmt = stmt.where(PriceRecord.store_id.in_(accessible))
@@ -905,27 +914,46 @@ async def decide_store_highlight(
 
 @router.get("/pickups")
 async def list_retailer_pickups(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(require_roles("retailer", "staff", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
     accessible = await get_accessible_store_ids(db, current_user, permission="pickups")
-    stmt = select(PickupRequest, Store).join(Store, PickupRequest.store_id == Store.id).order_by(PickupRequest.created_at.desc())
+    stmt = (
+        select(PickupRequest, Store)
+        .join(Store, PickupRequest.store_id == Store.id)
+        .order_by(PickupRequest.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     if accessible is not None:
         stmt = stmt.where(PickupRequest.store_id.in_(accessible))
     reqs = (await db.execute(stmt)).all()
+    if not reqs:
+        return []
+
+    req_ids = [pr.id for pr, _ in reqs]
+    all_items = (
+        await db.execute(
+            select(PickupRequestItem, Product, StoreProduct)
+            .join(Product, PickupRequestItem.product_id == Product.id)
+            .join(PickupRequest, PickupRequest.id == PickupRequestItem.pickup_request_id)
+            .outerjoin(
+                StoreProduct,
+                (StoreProduct.store_id == PickupRequest.store_id)
+                & (StoreProduct.product_id == PickupRequestItem.product_id),
+            )
+            .where(PickupRequestItem.pickup_request_id.in_(req_ids))
+        )
+    ).all()
+    items_by_req: dict[uuid.UUID, list] = defaultdict(list)
+    for it, p, sp in all_items:
+        items_by_req[it.pickup_request_id].append((it, p, sp))
+
     out = []
     for pr, st in reqs:
-        items = (
-            await db.execute(
-                select(PickupRequestItem, Product, StoreProduct)
-                .join(Product, PickupRequestItem.product_id == Product.id)
-                .outerjoin(
-                    StoreProduct,
-                    (StoreProduct.store_id == pr.store_id) & (StoreProduct.product_id == PickupRequestItem.product_id),
-                )
-                .where(PickupRequestItem.pickup_request_id == pr.id)
-            )
-        ).all()
+        items = items_by_req.get(pr.id, [])
         out.append(
             {
                 "id": str(pr.id),

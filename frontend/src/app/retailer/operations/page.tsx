@@ -40,6 +40,9 @@ export default function RetailerOperationsPage() {
   const [restockTrends, setRestockTrends] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const [tabLoading, setTabLoading] = useState(false);
+  const loadedTabsRef = React.useRef<Set<TabKey>>(new Set());
+  const [tabReady, setTabReady] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -48,43 +51,58 @@ export default function RetailerOperationsPage() {
         setTab(param);
       }
     }
+    setTabReady(true);
   }, []);
 
-  async function loadAll() {
+  async function loadTab(targetTab: TabKey, force = false) {
+    if (!force && loadedTabsRef.current.has(targetTab)) return;
     setError(null);
     setForbidden(false);
+    setTabLoading(true);
     try {
-      const [pk, ba, mv, pr, dc, rc, hl, vr, st, rt] = await Promise.all([
-        getRetailerPickups(),
-        getRetailerBatches(),
-        getRetailerMovements(),
-        getRetailerPrices(),
-        getRetailerDiscounts(),
-        getRestockCategories(),
-        getRetailerHighlights(),
-        getRetailerVerification(),
-        getRetailerStaff(),
-        getRetailerRestockTrends(),
-      ]);
-      setPickups(pk);
-      setBatches(ba);
-      setMovements(mv);
-      setPrices(pr);
-      setDiscounts(dc);
-      setCategories(rc);
-      setHighlights(hl);
-      setVerifications(vr);
-      setStaff(st);
-      setRestockTrends(rt?.planned_vs_actual || []);
+      if (targetTab === "pickups") {
+        setPickups(await getRetailerPickups());
+      } else if (targetTab === "batches") {
+        setBatches(await getRetailerBatches());
+      } else if (targetTab === "movements") {
+        setMovements(await getRetailerMovements());
+      } else if (targetTab === "pricing") {
+        const [pr, dc] = await Promise.all([getRetailerPrices(), getRetailerDiscounts()]);
+        setPrices(pr);
+        setDiscounts(dc);
+      } else if (targetTab === "categories") {
+        const [rc, rt] = await Promise.all([getRestockCategories(), getRetailerRestockTrends()]);
+        setCategories(rc);
+        setRestockTrends(rt?.planned_vs_actual || []);
+      } else if (targetTab === "verification") {
+        const [hl, vr, st] = await Promise.all([
+          getRetailerHighlights(),
+          getRetailerVerification(),
+          getRetailerStaff(),
+        ]);
+        setHighlights(hl);
+        setVerifications(vr);
+        setStaff(st);
+      }
+      loadedTabsRef.current.add(targetTab);
     } catch (err) {
       setForbidden(isForbiddenError(err));
       setError(getApiErrorMessage(err, "Retailer or Admin role required. Sign in as retailer1 on /login."));
+    } finally {
+      setTabLoading(false);
     }
   }
 
+  async function loadAll() {
+    await loadTab(tab, true);
+  }
+
   useEffect(() => {
-    loadAll();
-  }, []);
+    if (tabReady) {
+      loadTab(tab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, tabReady]);
 
   return (
     <AppShell
@@ -92,6 +110,11 @@ export default function RetailerOperationsPage() {
       subtitle="Manage pickup orders, stock batches, pricing, restock schedules, and store settings"
     >
       {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={loadAll} />}
+      {tabLoading && (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200" aria-busy="true" aria-label="Loading tab">
+          <div className="h-full w-1/3 bg-blue-600 animate-pulse rounded-full" />
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 bg-white p-3 rounded-xl border border-slate-200">
         {(

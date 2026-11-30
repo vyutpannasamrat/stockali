@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import cytoscape, { Core } from "cytoscape";
+import type { Core } from "cytoscape";
 import {
   GitBranch,
   Maximize2,
@@ -148,6 +148,7 @@ export default function GraphExplorerPage() {
 
   useEffect(() => {
     if (!containerRef.current || !subgraph) return;
+    let cancelled = false;
     if (cyRef.current) {
       cyRef.current.destroy();
       cyRef.current = null;
@@ -189,86 +190,95 @@ export default function GraphExplorerPage() {
       }
     }
 
-    const cy = cytoscape({
-      container: containerRef.current,
-      elements,
-      style: [
-        {
-          selector: "node",
-          style: {
-            "background-color": "data(color)",
-            label: "data(label)",
-            "font-size": "10px",
-            color: "#e2e8f0",
-            "text-valign": "bottom",
-            "text-margin-y": 4,
-            width: "mapData(degree, 1, 25, 22, 46)",
-            height: "mapData(degree, 1, 25, 22, 46)",
-            "border-width": 2,
-            "border-color": "#0f172a",
-          },
-        },
-        {
-          selector: 'node[vertex_type = "store"]',
-          style: {
-            shape: "round-rectangle",
-            "border-color": "#38bdf8",
-            "border-width": 3,
-          },
-        },
-        {
-          selector: 'node[vertex_type = "session"]',
-          style: {
-            shape: "diamond",
-            width: 18,
-            height: 18,
-          },
-        },
-        {
-          selector: "edge",
-          style: {
-            width: 1.5,
-            "line-color": "#475569",
-            "target-arrow-color": "#64748b",
-            "target-arrow-shape": "triangle",
-            "curve-style": "bezier",
-            opacity: 0.8,
-          },
-        },
-        {
-          selector: "node:selected",
-          style: {
-            "border-color": "#f59e0b",
-            "border-width": 4,
-          },
-        },
-      ],
-      layout: {
-        name: "cose",
-        animate: false,
-        padding: 30,
-      },
-    });
+    (async () => {
+      const { default: cytoscape } = await import("cytoscape");
+      if (cancelled || !containerRef.current) return;
 
-    cy.on("select", "node", (evt) => {
-      const nodeData = evt.target.data();
-      if (nodeData?.vertex_id !== undefined) {
-        setSelectedNode({
-          vertex_id: String(nodeData.vertex_id),
-          label: nodeData.label,
-          vertex_type: nodeData.vertex_type,
-          community_id: nodeData.community_id,
-          degree: nodeData.degree,
-          weighted_degree: nodeData.weighted_degree,
-        });
-        handleSelectVertex(String(nodeData.vertex_id));
-      }
-    });
+      const cy = cytoscape({
+        container: containerRef.current,
+        elements,
+        style: [
+          {
+            selector: "node",
+            style: {
+              "background-color": "data(color)",
+              label: "data(label)",
+              "font-size": "10px",
+              color: "#e2e8f0",
+              "text-valign": "bottom",
+              "text-margin-y": 4,
+              width: "mapData(degree, 1, 25, 22, 46)",
+              height: "mapData(degree, 1, 25, 22, 46)",
+              "border-width": 2,
+              "border-color": "#0f172a",
+            },
+          },
+          {
+            selector: 'node[vertex_type = "store"]',
+            style: {
+              shape: "round-rectangle",
+              "border-color": "#38bdf8",
+              "border-width": 3,
+            },
+          },
+          {
+            selector: 'node[vertex_type = "session"]',
+            style: {
+              shape: "diamond",
+              width: 18,
+              height: 18,
+            },
+          },
+          {
+            selector: "edge",
+            style: {
+              width: 1.5,
+              "line-color": "#475569",
+              "target-arrow-color": "#64748b",
+              "target-arrow-shape": "triangle",
+              "curve-style": "bezier",
+              opacity: 0.8,
+            },
+          },
+          {
+            selector: "node:selected",
+            style: {
+              "border-color": "#f59e0b",
+              "border-width": 4,
+            },
+          },
+        ],
+        layout: {
+          name: "cose",
+          animate: false,
+          padding: 30,
+        },
+      });
 
-    cyRef.current = cy;
+      cy.on("select", "node", (evt) => {
+        const nodeData = evt.target.data();
+        if (nodeData?.vertex_id !== undefined) {
+          setSelectedNode({
+            vertex_id: String(nodeData.vertex_id),
+            label: nodeData.label,
+            vertex_type: nodeData.vertex_type,
+            community_id: nodeData.community_id,
+            degree: nodeData.degree,
+            weighted_degree: nodeData.weighted_degree,
+          });
+          handleSelectVertex(String(nodeData.vertex_id));
+        }
+      });
+
+      cyRef.current = cy;
+    })();
+
     return () => {
-      cy.destroy();
-      cyRef.current = null;
+      cancelled = true;
+      if (cyRef.current) {
+        cyRef.current.destroy();
+        cyRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subgraph]);
