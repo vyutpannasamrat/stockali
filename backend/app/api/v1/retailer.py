@@ -77,6 +77,7 @@ class BatchCreateBody(BaseModel):
 class StockMovementBody(BaseModel):
     store_id: uuid.UUID
     product_id: uuid.UUID
+    batch_id: uuid.UUID | None = None
     movement_type: str = Field(pattern="^(received|sale|damaged|missing|expired|return|adjustment|reserved)$")
     quantity_delta: int
     reason: str
@@ -417,6 +418,7 @@ async def record_stock_movement(
     mv = StockMovement(
         store_id=body.store_id,
         product_id=body.product_id,
+        batch_id=body.batch_id,
         movement_type=body.movement_type,
         quantity_delta=delta,
         reason=body.reason,
@@ -463,6 +465,16 @@ async def record_stock_movement(
                     message=f"A product you requested is now back in stock ({new_stock} units reported).",
                 )
             )
+    if prev_stock > sp.reorder_point and new_stock <= sp.reorder_point:
+        db.add(
+            Notification(
+                user_id=None,
+                target_role="retailer",
+                category="low_stock_alert",
+                title="Low Stock Threshold Reached",
+                message=f"Stock dropped to {new_stock} (reorder point {sp.reorder_point}).",
+            )
+        )
     await db.commit()
     return {"id": str(mv.id), "new_stock": new_stock, "quantity_delta": delta}
 
@@ -1094,25 +1106,54 @@ async def get_retailer_notifications(
 
 @router.get("/performance")
 async def get_retailer_performance(
-    current_user: User = Depends(require_roles("retailer", "admin")),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    total_pickups = (await db.execute(select(func.count(PickupRequest.id)))).scalar_one()
+    accessible = await get_accessible_store_ids(db, current_user)
+    pk_filter = [PickupRequest.store_id.in_(accessible)] if accessible is not None else []
+    ev_filter = [CustomerEvent.store_id.in_(accessible)] if accessible is not None else []
+    rr_filter = [RestockRequest.store_id.in_(accessible)] if accessible is not None else []
+
+    total_pickups = (await db.execute(select(func.count(PickupRequest.id)).where(*pk_filter))).scalar_one()
     accepted_pickups = (
-        await db.execute(select(func.count(PickupRequest.id)).where(PickupRequest.status.in_(["accepted", "packing", "ready", "collected"])))
+        await db.execute(
+            select(func.count(PickupRequest.id)).where(
+                *pk_filter, PickupRequest.status.in_(["accepted", "packing", "ready", "collected"])
+            )
+        )
     ).scalar_one()
     collected_pickups = (
-        await db.execute(select(func.count(PickupRequest.id)).where(PickupRequest.status == "collected"))
+        await db.execute(select(func.count(PickupRequest.id)).where(*pk_filter, PickupRequest.status == "collected"))
     ).scalar_one()
     total_oos = (
-        await db.execute(select(func.count(CustomerEvent.id)).where(CustomerEvent.event_type == "oos_search"))
+        await db.execute(
+            select(func.count(CustomerEvent.id)).where(*ev_filter, CustomerEvent.event_type == "oos_search")
+        )
     ).scalar_one()
-    total_restocks = (await db.execute(select(func.count(RestockRequest.id)))).scalar_one()
+    total_restocks = (await db.execute(select(func.count(RestockRequest.id)).where(*rr_filter))).scalar_one()
+
+    hist_rows = (
+        await db.execute(select(PickupRequest.status_history_json).where(*pk_filter))
+    ).scalars().all()
+    prep_mins = []
+    for raw_h in hist_rows:
+        try:
+            events = json.loads(raw_h or "[]")
+            t_start = next((e["at"] for e in events if e.get("status") in ("accepted", "submitted")), None)
+            t_ready = next((e["at"] for e in events if e.get("status") == "ready"), None)
+            if t_start and t_ready:
+                dt = (datetime.fromisoformat(t_ready) - datetime.fromisoformat(t_start)).total_seconds() / 60.0
+                if dt >= 0:
+                    prep_mins.append(dt)
+        except Exception:
+            pass
+    avg_prep = round(sum(prep_mins) / len(prep_mins), 1) if prep_mins else None
 
     return {
         "total_pickup_requests": int(total_pickups),
         "acceptance_rate": round(accepted_pickups / max(1, total_pickups), 3),
         "fulfillment_rate": round(collected_pickups / max(1, total_pickups), 3),
+        "avg_prep_minutes": avg_prep,
         "total_oos_searches": int(total_oos),
         "total_restock_requests": int(total_restocks),
     }
@@ -1230,3 +1271,144 @@ async def get_price_history(
         }
         for r in rows
     ]
+
+
+class BatchEditBody(BaseModel):
+    quantity: int | None = Field(default=None, ge=0)
+    expiry_date: date | None = None
+    status: str | None = Field(default=None, pattern="^(sellable|near_expiry|expired|cleared)$")
+
+
+class ThresholdUpdateBody(BaseModel):
+    reorder_point: int | None = Field(default=None, ge=0)
+    safety_stock: int | None = Field(default=None, ge=0)
+    max_stock_level: int | None = Field(default=None, ge=0)
+
+
+class BulkCatalogItem(BaseModel):
+    product_id: uuid.UUID
+    name: str | None = None
+    brand: str | None = None
+    pack_size: str | None = None
+
+
+class BulkCatalogBody(BaseModel):
+    items: list[BulkCatalogItem] = Field(min_length=1, max_length=100)
+
+
+@router.patch("/batches/{batch_id}")
+async def update_batch(
+    batch_id: uuid.UUID,
+    body: BatchEditBody,
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    batch = (await db.execute(select(InventoryBatch).where(InventoryBatch.id == batch_id))).scalar_one_or_none()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    await require_store_access(db, current_user, batch.store_id, permission="inventory")
+    if body.quantity is not None:
+        batch.quantity = body.quantity
+    if body.expiry_date is not None:
+        batch.expiry_date = body.expiry_date
+    if body.status is not None:
+        batch.status = body.status
+    await db.commit()
+    return {"id": str(batch.id), "quantity": batch.quantity, "status": batch.status}
+
+
+@router.patch("/thresholds/{store_id}/{product_id}")
+async def update_stock_thresholds(
+    store_id: uuid.UUID,
+    product_id: uuid.UUID,
+    body: ThresholdUpdateBody,
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_store_access(db, current_user, store_id, permission="inventory")
+    sp = (
+        await db.execute(
+            select(StoreProduct).where(StoreProduct.store_id == store_id, StoreProduct.product_id == product_id)
+        )
+    ).scalar_one_or_none()
+    if not sp:
+        raise HTTPException(status_code=404, detail="Store-product listing not found")
+    if body.reorder_point is not None:
+        sp.reorder_point = body.reorder_point
+    if body.safety_stock is not None:
+        sp.safety_stock = body.safety_stock
+    if body.max_stock_level is not None:
+        sp.max_stock_level = body.max_stock_level
+    await db.commit()
+    return {
+        "store_id": str(store_id),
+        "product_id": str(product_id),
+        "reorder_point": sp.reorder_point,
+        "safety_stock": sp.safety_stock,
+        "max_stock_level": sp.max_stock_level,
+    }
+
+
+@router.get("/restock-trends")
+async def get_restock_trends(
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    accessible = await get_accessible_store_ids(db, current_user)
+    rr_stmt = (
+        select(RestockRecord, Product)
+        .join(Product, RestockRecord.product_id == Product.id)
+        .order_by(RestockRecord.planned_restock_date.desc())
+    )
+    mv_stmt = select(StockMovement).where(StockMovement.movement_type == "received").order_by(StockMovement.created_at.asc())
+    if accessible is not None:
+        rr_stmt = rr_stmt.where(RestockRecord.store_id.in_(accessible))
+        mv_stmt = mv_stmt.where(StockMovement.store_id.in_(accessible))
+    rr_rows = (await db.execute(rr_stmt)).all()
+    mv_rows = (await db.execute(mv_stmt)).scalars().all()
+
+    by_prod: dict[str, list[datetime]] = {}
+    for m in mv_rows:
+        by_prod.setdefault(str(m.product_id), []).append(m.created_at)
+    avg_intervals = {}
+    for pid, times in by_prod.items():
+        if len(times) >= 2:
+            diffs = [(times[i] - times[i - 1]).total_seconds() / 86400.0 for i in range(1, len(times))]
+            avg_intervals[pid] = round(sum(diffs) / len(diffs), 1)
+
+    return {
+        "planned_vs_actual": [
+            {
+                "product_id": str(p.id),
+                "product_name": p.name,
+                "planned_date": r.planned_restock_date.isoformat(),
+                "actual_date": r.actual_restock_date.isoformat() if r.actual_restock_date else None,
+                "supplier_confirmed": r.supplier_confirmed,
+                "avg_interval_days": avg_intervals.get(str(p.id)),
+            }
+            for r, p in rr_rows[:20]
+        ],
+        "observed_received_events": len(mv_rows),
+    }
+
+
+@router.post("/catalog/bulk")
+async def bulk_update_catalog(
+    body: BulkCatalogBody,
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    updated = 0
+    for item in body.items:
+        prod = (await db.execute(select(Product).where(Product.id == item.product_id))).scalar_one_or_none()
+        if not prod:
+            continue
+        if item.name is not None:
+            prod.name = item.name
+        if item.brand is not None:
+            prod.brand = item.brand
+        if item.pack_size is not None:
+            prod.pack_size = item.pack_size
+        updated += 1
+    await db.commit()
+    return {"updated": updated}

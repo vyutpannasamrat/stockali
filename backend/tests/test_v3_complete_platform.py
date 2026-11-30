@@ -257,3 +257,48 @@ async def test_phase2_b2c_complete_workflows():
         async with AsyncSessionLocal() as db:
             await db.execute(delete(User).where(User.username == tmp_user))
             await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_phase3_retailer_batches_thresholds_trends_and_bulk():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
+        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+        # 1. Batch edit (B2B-E-05)
+        batches = (await client.get("/api/v1/retailer/batches", headers=r_hdr)).json()
+        assert len(batches) >= 1
+        bid = batches[0]["id"]
+        orig_qty = batches[0]["quantity"]
+        b_upd = await client.patch(f"/api/v1/retailer/batches/{bid}", json={"quantity": orig_qty + 1}, headers=r_hdr)
+        assert b_upd.status_code == 200 and b_upd.json()["quantity"] == orig_qty + 1
+        await client.patch(f"/api/v1/retailer/batches/{bid}", json={"quantity": orig_qty}, headers=r_hdr)
+
+        # 2. Thresholds update (B2B-D-10/11/12)
+        prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
+        pid = prods[0]["id"]
+        sid = batches[0]["store_id"]
+        th = await client.patch(
+            f"/api/v1/retailer/thresholds/{sid}/{pid}",
+            json={"reorder_point": 12, "safety_stock": 6, "max_stock_level": 200},
+            headers=r_hdr,
+        )
+        assert th.status_code == 200 and th.json()["safety_stock"] == 6 and th.json()["max_stock_level"] == 200
+
+        # 3. Restock trends, performance avg_prep_minutes & dashboard category filter (B2B-K, B2B-O-09, B2B-O-16)
+        rt = await client.get("/api/v1/retailer/restock-trends", headers=r_hdr)
+        assert rt.status_code == 200 and "planned_vs_actual" in rt.json()
+
+        perf = await client.get("/api/v1/retailer/performance", headers=r_hdr)
+        assert perf.status_code == 200 and "avg_prep_minutes" in perf.json()
+
+        dash = await client.get("/api/v1/analytics/dashboard", params={"category": "Groceries"})
+        assert dash.status_code == 200
+
+        # 4. Bulk catalog update (B2B-C-13)
+        bulk = await client.post(
+            "/api/v1/retailer/catalog/bulk",
+            json={"items": [{"product_id": pid, "brand": prods[0].get("brand") or "STOCKALI"}]},
+            headers=r_hdr,
+        )
+        assert bulk.status_code == 200 and bulk.json()["updated"] == 1

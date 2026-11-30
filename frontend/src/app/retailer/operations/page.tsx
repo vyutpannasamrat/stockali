@@ -12,6 +12,7 @@ import {
   getRetailerMovements,
   getRetailerPickups,
   getRetailerPrices,
+  getRetailerRestockTrends,
   getRetailerStaff,
   getRetailerVerification,
   updateRetailerPickupStatus,
@@ -30,12 +31,13 @@ export default function RetailerOperationsPage() {
   const [highlights, setHighlights] = useState<any[]>([]);
   const [verifications, setVerifications] = useState<any[]>([]);
   const [staff, setStaff] = useState<any[]>([]);
+  const [restockTrends, setRestockTrends] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   async function loadAll() {
     setError(null);
     try {
-      const [pk, ba, mv, pr, dc, rc, hl, vr, st] = await Promise.all([
+      const [pk, ba, mv, pr, dc, rc, hl, vr, st, rt] = await Promise.all([
         getRetailerPickups(),
         getRetailerBatches(),
         getRetailerMovements(),
@@ -45,6 +47,7 @@ export default function RetailerOperationsPage() {
         getRetailerHighlights(),
         getRetailerVerification(),
         getRetailerStaff(),
+        getRetailerRestockTrends(),
       ]);
       setPickups(pk);
       setBatches(ba);
@@ -55,6 +58,7 @@ export default function RetailerOperationsPage() {
       setHighlights(hl);
       setVerifications(vr);
       setStaff(st);
+      setRestockTrends(rt?.planned_vs_actual || []);
     } catch {
       setError("Retailer or Admin role required. Sign in as retailer1 on /login.");
     }
@@ -292,6 +296,23 @@ export default function RetailerOperationsPage() {
               </div>
             ))}
           </div>
+          {restockTrends.length > 0 && (
+            <div className="pt-3 border-t border-slate-100">
+              <h4 className="text-xs font-bold text-slate-800 mb-2">Planned vs Actual Restock Trends</h4>
+              <div className="space-y-1.5 text-xs">
+                {restockTrends.slice(0, 8).map((rt: any, idx: number) => (
+                  <div key={idx} className="flex justify-between p-2 rounded bg-slate-50 border border-slate-200">
+                    <span className="font-semibold">{rt.product_name}</span>
+                    <span className="text-slate-600">
+                      Planned: {rt.planned_date} · Actual: {rt.actual_date || "Pending"} ·{" "}
+                      {rt.supplier_confirmed ? "Confirmed" : "Estimated"}
+                      {rt.avg_interval_days ? ` · Avg Interval: ${rt.avg_interval_days}d` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

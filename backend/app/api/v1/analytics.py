@@ -28,6 +28,7 @@ router = APIRouter()
 @router.get("/dashboard")
 async def get_dashboard_summary(
     store_id: uuid.UUID | None = None,
+    category: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     """Real database-backed KPIs for the Retailer Dashboard."""
@@ -37,6 +38,11 @@ async def get_dashboard_summary(
     if store_id:
         sale_filter_7d.append(Sale.store_id == store_id)
         sale_filter_1d.append(Sale.store_id == store_id)
+    if category:
+        cat_pids = select(Product.id).where(Product.category == category)
+        sp_filter.append(StoreProduct.product_id.in_(cat_pids))
+        sale_filter_7d.append(Sale.product_id.in_(cat_pids))
+        sale_filter_1d.append(Sale.product_id.in_(cat_pids))
 
     total_products = (await db.execute(select(func.count(Product.id)))).scalar_one()
     total_stores = (await db.execute(select(func.count(Store.id)))).scalar_one()

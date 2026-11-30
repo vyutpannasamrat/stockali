@@ -244,6 +244,7 @@ class CustomRestockCategory(Base):
     preferred_interval_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     supplier_name: Mapped[str] = mapped_column(String(128), nullable=False, default="Regional Distributor")
     supplier_lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    moq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     reminder_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     assigned_product_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

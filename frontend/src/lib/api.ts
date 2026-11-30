@@ -485,3 +485,17 @@ export async function deleteCustomerAccount() {
   const res = await api.delete("/api/v1/customer/account");
   return res.data;
 }
+
+export async function getRetailerRestockTrends() {
+  const res = await api.get("/api/v1/retailer/restock-trends");
+  return res.data;
+}
+
+export async function updateStockThresholds(
+  storeId: string,
+  productId: string,
+  payload: { reorder_point?: number; safety_stock?: number; max_stock_level?: number }
+) {
+  const res = await api.patch(`/api/v1/retailer/thresholds/${storeId}/${productId}`, payload);
+  return res.data;
+}

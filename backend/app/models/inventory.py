@@ -28,6 +28,8 @@ class StoreProduct(Base):
         CheckConstraint("pending_orders >= 0", name="chk_pending_orders_nonneg"),
         CheckConstraint("reserved_stock >= 0", name="chk_reserved_stock_nonneg"),
         CheckConstraint("reserved_stock <= current_stock", name="chk_reserved_lte_current"),
+        CheckConstraint("safety_stock >= 0", name="chk_safety_stock_nonneg"),
+        CheckConstraint("max_stock_level IS NULL OR max_stock_level >= 0", name="chk_max_stock_nonneg"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -42,6 +44,8 @@ class StoreProduct(Base):
     current_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reserved_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reorder_point: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    safety_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    max_stock_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     pending_orders: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
