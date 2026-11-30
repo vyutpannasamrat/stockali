@@ -263,7 +263,7 @@ async def test_real_business_workflows_outbox_kafka_and_medallion():
             session,
             topics=list(DOMAIN_TOPICS),
             group_id=f"e2e-bronze-{uniq}",
-            max_messages=300,
+            max_messages=2000,
         )
         assert cons_res["records_in"] >= 3
         assert cons_res["records_out"] >= 1
