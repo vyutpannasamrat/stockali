@@ -443,3 +443,22 @@ export async function getSparkReconciliation() {
   const res = await api.get("/api/v1/observability/spark/reconciliation");
   return res.data;
 }
+
+
+export async function updateShoppingList(
+  listId: string,
+  payload: { title?: string; shopkeeper_notes?: string; items?: { product_id: string; quantity: number }[] }
+) {
+  const res = await api.patch(`/api/v1/customer/shopping-lists/${listId}`, payload);
+  return res.data;
+}
+
+export async function removeShoppingListItem(listId: string, itemId: string) {
+  const res = await api.delete(`/api/v1/customer/shopping-lists/${listId}/items/${itemId}`);
+  return res.data;
+}
+
+export async function getPriceHistory(storeId: string, productId: string) {
+  const res = await api.get(`/api/v1/retailer/prices/${storeId}/${productId}/history`);
+  return res.data;
+}

@@ -10,7 +10,9 @@ import {
   getProducts,
   getShoppingLists,
   getStores,
+  removeShoppingListItem,
   submitShoppingList,
+  updateShoppingList,
 } from "@/lib/api";
 
 export default function ShoppingListsPage() {
@@ -143,9 +145,61 @@ export default function ShoppingListsPage() {
                 </div>
                 <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold uppercase">{sl.status}</span>
               </div>
-              <div className="text-slate-600">
-                {(sl.items || []).map((it: any) => `${it.product_name} × ${it.quantity}`).join(", ")} · Est. Total:{" "}
-                <b>₹{sl.estimated_total}</b>
+              <div className="space-y-1 text-slate-600">
+                {(sl.items || []).map((it: any) => (
+                  <div key={it.id} className="flex items-center justify-between gap-2">
+                    <span>
+                      {it.product_name} × <b>{it.quantity}</b>
+                    </span>
+                    {sl.status === "draft" && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const updatedItems = (sl.items || []).map((x: any) => ({
+                              product_id: x.product_id,
+                              quantity: x.id === it.id ? Math.max(1, x.quantity - 1) : x.quantity,
+                            }));
+                            await updateShoppingList(sl.id, { items: updatedItems });
+                            await load();
+                          }}
+                          className="px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-100"
+                        >
+                          -
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const updatedItems = (sl.items || []).map((x: any) => ({
+                              product_id: x.product_id,
+                              quantity: x.id === it.id ? Math.min(100, x.quantity + 1) : x.quantity,
+                            }));
+                            await updateShoppingList(sl.id, { items: updatedItems });
+                            await load();
+                          }}
+                          className="px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-100"
+                        >
+                          +
+                        </button>
+                        {(sl.items || []).length > 1 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await removeShoppingListItem(sl.id, it.id);
+                              await load();
+                            }}
+                            className="px-1.5 py-0.5 rounded text-rose-600 hover:bg-rose-50"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                <div>
+                  Est. Total: <b>₹{sl.estimated_total}</b>
+                </div>
               </div>
               {sl.status === "draft" && (
                 <button

@@ -272,3 +272,47 @@ async def list_audit_logs(
         }
         for a in rows
     ]
+
+
+class DuplicateMergeBody(BaseModel):
+    canonical_product_id: uuid.UUID
+    duplicate_product_id: uuid.UUID
+
+
+@router.post("/duplicates/merge")
+async def merge_duplicate_products(
+    body: DuplicateMergeBody,
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    if body.canonical_product_id == body.duplicate_product_id:
+        raise HTTPException(status_code=400, detail="Canonical and duplicate product IDs must differ")
+    canon = (await db.execute(select(Product).where(Product.id == body.canonical_product_id))).scalar_one_or_none()
+    dup = (await db.execute(select(Product).where(Product.id == body.duplicate_product_id))).scalar_one_or_none()
+    if not canon or not dup:
+        raise HTTPException(status_code=404, detail="Product not found")
+    dup_sps = (await db.execute(select(StoreProduct).where(StoreProduct.product_id == dup.id))).scalars().all()
+    moved = 0
+    for sp in dup_sps:
+        existing = (
+            await db.execute(
+                select(StoreProduct).where(StoreProduct.store_id == sp.store_id, StoreProduct.product_id == canon.id)
+            )
+        ).scalar_one_or_none()
+        if not existing:
+            sp.product_id = canon.id
+            moved += 1
+        else:
+            sp.is_active = False
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="duplicate_product_merged",
+            target_type="product",
+            target_id=str(canon.id),
+            details_json=json.dumps({"merged_from": str(dup.id), "reassigned_listings": moved}),
+        )
+    )
+    await db.commit()
+    return {"canonical_product_id": str(canon.id), "merged_from": str(dup.id), "reassigned_listings": moved}

@@ -26,6 +26,8 @@ class StoreProduct(Base):
         CheckConstraint("reorder_point >= 0", name="chk_reorder_point_nonneg"),
         CheckConstraint("lead_time_days >= 1", name="chk_lead_time_pos"),
         CheckConstraint("pending_orders >= 0", name="chk_pending_orders_nonneg"),
+        CheckConstraint("reserved_stock >= 0", name="chk_reserved_stock_nonneg"),
+        CheckConstraint("reserved_stock <= current_stock", name="chk_reserved_lte_current"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -38,6 +40,7 @@ class StoreProduct(Base):
         UUID(as_uuid=True), ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
     )
     current_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reserved_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     reorder_point: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     pending_orders: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -22,7 +22,7 @@ async def test_b2c_search_compare_shopping_list_pickup_and_profile():
         assert r_pop.status_code == 200
 
         pid = r_auto.json()[0]["id"]
-        r_cmp = await client.get("/api/v1/products/compare", params={"product_id": pid})
+        r_cmp = await client.get("/api/v1/products/compare", params={"product_id": pid, "in_stock_only": True})
         assert r_cmp.status_code == 200
         assert r_cmp.json()["comparison_coverage_count"] >= 1
 
@@ -115,3 +115,95 @@ async def test_b2b_retailer_ds_and_admin_workflows():
         assert (await client.get("/api/v1/admin/support-requests", headers=a_hdr)).status_code == 200
         assert (await client.get("/api/v1/admin/settings", headers=a_hdr)).status_code == 200
         assert (await client.get("/api/v1/admin/audit-logs", headers=a_hdr)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_phase2_phase3_draft_edit_sub_cancel_restock_notify_and_catalog():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        c_login = await client.post("/api/v1/auth/login", data={"username": "customer1", "password": "stockali123"})
+        c_hdr = {"Authorization": f"Bearer {c_login.json()['access_token']}"}
+        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
+        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+        prods = (await client.get("/api/v1/products", params={"limit": 3})).json()
+        pid1, pid2 = prods[0]["id"], prods[1]["id"]
+        cmp_data = (await client.get("/api/v1/products/compare", params={"product_id": pid1, "in_stock_only": True})).json()
+        sid = cmp_data["items"][0]["store_id"]
+
+        # 1. Draft shopping list PATCH & item DELETE (B2C-G-05, B2C-G-06)
+        sl = await client.post(
+            "/api/v1/customer/shopping-lists",
+            json={"store_id": sid, "title": "Draft Edit Test", "items": [{"product_id": pid1, "quantity": 1}, {"product_id": pid2, "quantity": 1}]},
+            headers=c_hdr,
+        )
+        assert sl.status_code == 201
+        sl_id = sl.json()["id"]
+
+        patch_r = await client.patch(
+            f"/api/v1/customer/shopping-lists/{sl_id}",
+            json={"title": "Edited Draft", "items": [{"product_id": pid1, "quantity": 2}, {"product_id": pid2, "quantity": 1}]},
+            headers=c_hdr,
+        )
+        assert patch_r.status_code == 200
+
+        lists_data = (await client.get("/api/v1/customer/shopping-lists", headers=c_hdr)).json()
+        edited = next(x for x in lists_data if x["id"] == sl_id)
+        assert edited["title"] == "Edited Draft" and len(edited["items"]) == 2
+        del_r = await client.delete(
+            f"/api/v1/customer/shopping-lists/{sl_id}/items/{edited['items'][1]['id']}",
+            headers=c_hdr,
+        )
+        assert del_r.status_code == 200
+
+        # 2. Submit -> retailer proposes substitution -> customer accepts -> customer cancels (B2C-G-14, B2C-G-15)
+        sub = await client.post(f"/api/v1/customer/shopping-lists/{sl_id}/submit", headers=c_hdr)
+        assert sub.status_code == 201
+        pk_id = sub.json()["pickup_request_id"]
+
+        pickups_r = (await client.get("/api/v1/retailer/pickups", headers=r_hdr)).json()
+        pk_obj = next(p for p in pickups_r if p["id"] == pk_id)
+        assert "available_stock" in pk_obj["items"][0]
+        item_id = pk_obj["items"][0]["id"]
+
+        acc = await client.post(
+            f"/api/v1/retailer/pickups/{pk_id}/status",
+            json={
+                "status": "accepted",
+                "item_updates": [{"item_id": item_id, "confirmed_qty": 1, "item_status": "substitution_proposed", "proposed_substitution": "Alt Brand"}],
+            },
+            headers=r_hdr,
+        )
+        assert acc.status_code == 200
+
+        sub_resp = await client.post(
+            f"/api/v1/customer/pickups/{pk_id}/substitution-response",
+            json={"item_id": item_id, "accept": True},
+            headers=c_hdr,
+        )
+        assert sub_resp.status_code == 200 and sub_resp.json()["item_status"] == "substitution_accepted"
+
+        cancel_r = await client.post(f"/api/v1/customer/pickups/{pk_id}/cancel", headers=c_hdr)
+        assert cancel_r.status_code == 200 and cancel_r.json()["status"] == "cancelled"
+
+        # 3. Mark notification read (SHR-D-06)
+        notifs = (await client.get("/api/v1/customer/notifications", headers=c_hdr)).json()
+        if notifs:
+            mr = await client.post(f"/api/v1/customer/notifications/{notifs[0]['id']}/read", headers=c_hdr)
+            assert mr.status_code == 200 and mr.json()["is_read"] is True
+
+        # 4. Price history append-only + listing active toggle (B2B-F-05, B2B-D-15)
+        pr_upd = await client.put(
+            f"/api/v1/retailer/prices/{sid}/{pid1}",
+            json={"selling_price": 120.0, "purchase_cost": 80.0, "min_acceptable_price": 90.0, "discount_pct": 5.0},
+            headers=r_hdr,
+        )
+        assert pr_upd.status_code == 200
+        hist = (await client.get(f"/api/v1/retailer/prices/{sid}/{pid1}/history", headers=r_hdr)).json()
+        assert len(hist) >= 1 and hist[0]["selling_price"] == 120.0
+
+        tog = await client.patch(
+            f"/api/v1/retailer/listings/{sid}/{pid1}/active",
+            json={"is_active": True},
+            headers=r_hdr,
+        )
+        assert tog.status_code == 200 and tog.json()["is_active"] is True

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import require_roles
 from app.models import Store, StoreProduct, User
+from app.models.platform_v3 import StoreVerification
 from app.schemas.store import StoreCreate, StoreResponse
 
 router = APIRouter()
@@ -27,12 +28,17 @@ async def list_stores(
     List stores. When lat & lon are provided, uses PostGIS ST_DWithin & ST_Distance
     to filter within radius_km and sort by distance ascending.
     """
+    suspended_ids = set(
+        (await db.execute(select(StoreVerification.store_id).where(StoreVerification.status == "suspended"))).scalars().all()
+    )
     if lat is not None and lon is not None:
         user_geog = ST_GeogFromText(f"POINT({lon} {lat})", srid=4326)
         dist_col = (ST_Distance(Store.location, user_geog) / 1000.0).label("distance_km")
         stmt = select(Store, dist_col).where(
             ST_DWithin(Store.location, user_geog, radius_km * 1000.0)
         )
+        if suspended_ids:
+            stmt = stmt.where(~Store.id.in_(suspended_ids))
         if region:
             stmt = stmt.where(Store.region == region)
         stmt = stmt.order_by(dist_col.asc())
@@ -45,6 +51,8 @@ async def list_stores(
         return out
 
     stmt = select(Store)
+    if suspended_ids:
+        stmt = stmt.where(~Store.id.in_(suspended_ids))
     if region:
         stmt = stmt.where(Store.region == region)
     stmt = stmt.order_by(Store.name)
@@ -54,8 +62,14 @@ async def list_stores(
 
 @router.get("/geojson")
 async def stores_geojson(db: AsyncSession = Depends(get_db)):
-    """Return GeoJSON FeatureCollection of all stores with live stockout summary."""
-    stores = (await db.execute(select(Store).order_by(Store.name))).scalars().all()
+    """Return GeoJSON FeatureCollection of all non-suspended stores with live stockout summary."""
+    suspended_ids = set(
+        (await db.execute(select(StoreVerification.store_id).where(StoreVerification.status == "suspended"))).scalars().all()
+    )
+    stmt = select(Store).order_by(Store.name)
+    if suspended_ids:
+        stmt = stmt.where(~Store.id.in_(suspended_ids))
+    stores = (await db.execute(stmt)).scalars().all()
     features = []
     for st in stores:
         total_q = await db.execute(

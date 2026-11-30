@@ -166,7 +166,11 @@ async def compare_product_prices(
     items = []
     for sp, store, dist in rows:
         sv = sv_map.get(store.id)
+        if sv and sv.status == "suspended":
+            continue
         pr = pr_map.get(store.id)
+        if pr and not pr.is_published:
+            pr = None
         is_verified = (sv.status == "verified") if sv else True
         if verified_only and not is_verified:
             continue

@@ -107,8 +107,15 @@ export default function RetailerOperationsPage() {
                   {pk.status}
                 </span>
               </div>
-              <div className="text-slate-600">
-                {(pk.items || []).map((i: any) => `${i.product_name} × ${i.requested_qty}`).join(", ")}
+              <div className="space-y-1 text-slate-600">
+                {(pk.items || []).map((i: any) => (
+                  <div key={i.id}>
+                    {i.product_name} × <b>{i.requested_qty}</b>{" "}
+                    <span className="text-[11px] text-slate-500">
+                      (Sellable: {i.available_stock ?? i.current_stock ?? "N/A"} · Status: {i.item_status})
+                    </span>
+                  </div>
+                ))}
               </div>
               <div className="flex flex-wrap gap-2">
                 {["accepted", "packing", "ready", "collected", "declined"].map((st) => (

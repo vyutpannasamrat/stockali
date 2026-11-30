@@ -2,10 +2,13 @@
 FastAPI application entry point.
 """
 import logging
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.api.v1 import router as api_v1_router
@@ -43,6 +46,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_RATE_WINDOW_SEC = 60.0
+_RATE_MAX_REQUESTS = 100
+
+
+@app.middleware("http")
+async def sliding_window_rate_limit(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/v1/auth/") or path == "/api/v1/signals/events":
+        client_ip = request.client.host if request.client else "unknown"
+        bucket_key = f"{client_ip}:{path}"
+        now = time.monotonic()
+        dq = _RATE_BUCKETS[bucket_key]
+        while dq and now - dq[0] > _RATE_WINDOW_SEC:
+            dq.popleft()
+        if len(dq) >= _RATE_MAX_REQUESTS:
+            return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Try again shortly."})
+        dq.append(now)
+    return await call_next(request)
 
 app.include_router(api_v1_router, prefix="/api/v1")
 

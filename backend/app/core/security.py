@@ -90,3 +90,66 @@ def require_roles(*allowed_roles: str) -> Callable:
         return current_user
 
     return _role_checker
+
+
+async def get_accessible_store_ids(
+    db: AsyncSession,
+    user,
+    permission: str | None = None,
+):
+    """Return None for admin (all stores) or list of store UUIDs owned/staffed by user."""
+    if user.role == "admin":
+        return None
+    import json
+    from app.models.store import Store
+    from app.models.platform_v3 import StoreStaff
+
+    owned = (await db.execute(select(Store.id).where(Store.owner_id == user.id))).scalars().all()
+    staff_rows = (
+        await db.execute(
+            select(StoreStaff).where(StoreStaff.user_id == user.id, StoreStaff.status == "active")
+        )
+    ).scalars().all()
+    allowed = set(owned)
+    for st in staff_rows:
+        perms = json.loads(st.permissions_json or "[]")
+        if permission is None or permission in perms:
+            allowed.add(st.store_id)
+    return list(allowed)
+
+
+async def require_store_access(
+    db: AsyncSession,
+    user,
+    store_id,
+    permission: str | None = None,
+) -> None:
+    """Enforce multi-tenant store ownership or active staff permission; raise 403 otherwise."""
+    if user.role == "admin":
+        return
+    import json
+    from app.models.store import Store
+    from app.models.platform_v3 import StoreStaff
+
+    store = (await db.execute(select(Store).where(Store.id == store_id))).scalar_one_or_none()
+    if not store:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store not found")
+    if store.owner_id == user.id:
+        return
+    staff = (
+        await db.execute(
+            select(StoreStaff).where(
+                StoreStaff.store_id == store_id,
+                StoreStaff.user_id == user.id,
+                StoreStaff.status == "active",
+            )
+        )
+    ).scalar_one_or_none()
+    if staff:
+        perms = json.loads(staff.permissions_json or "[]")
+        if permission is None or permission in perms:
+            return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Not authorized for this store or missing required permission",
+    )

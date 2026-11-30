@@ -356,6 +356,84 @@ async def get_my_shopping_lists(
     return out
 
 
+class ShoppingListUpdate(BaseModel):
+    title: str | None = None
+    shopkeeper_notes: str | None = None
+    allow_substitutions: bool | None = None
+    items: list[ShoppingListItemIn] | None = None
+
+
+@router.patch("/shopping-lists/{list_id}")
+async def update_draft_shopping_list(
+    list_id: uuid.UUID,
+    body: ShoppingListUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sl = (
+        await db.execute(
+            select(ShoppingList).where(ShoppingList.id == list_id, ShoppingList.user_id == current_user.id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if not sl:
+        raise HTTPException(status_code=404, detail="Shopping list not found")
+    if sl.status != "draft":
+        raise HTTPException(status_code=400, detail="Only draft shopping lists can be edited")
+    if body.title is not None:
+        sl.title = body.title
+    if body.shopkeeper_notes is not None:
+        sl.shopkeeper_notes = body.shopkeeper_notes
+    if body.allow_substitutions is not None:
+        sl.allow_substitutions = body.allow_substitutions
+    if body.items is not None:
+        existing_items = (
+            await db.execute(select(ShoppingListItem).where(ShoppingListItem.shopping_list_id == sl.id))
+        ).scalars().all()
+        for ex in existing_items:
+            await db.delete(ex)
+        for item_in in body.items:
+            prod = (await db.execute(select(Product).where(Product.id == item_in.product_id))).scalar_one_or_none()
+            if not prod:
+                raise HTTPException(status_code=404, detail=f"Product {item_in.product_id} not found")
+            db.add(
+                ShoppingListItem(
+                    shopping_list_id=sl.id,
+                    product_id=prod.id,
+                    quantity=item_in.quantity,
+                    listed_price=prod.unit_price,
+                    acceptable_substitution=item_in.acceptable_substitution,
+                )
+            )
+    await db.commit()
+    return {"id": str(sl.id), "status": sl.status}
+
+
+@router.delete("/shopping-lists/{list_id}/items/{item_id}")
+async def remove_shopping_list_item(
+    list_id: uuid.UUID,
+    item_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sl = (
+        await db.execute(select(ShoppingList).where(ShoppingList.id == list_id, ShoppingList.user_id == current_user.id))
+    ).scalar_one_or_none()
+    if not sl:
+        raise HTTPException(status_code=404, detail="Shopping list not found")
+    if sl.status != "draft":
+        raise HTTPException(status_code=400, detail="Cannot remove items from a submitted shopping list")
+    item = (
+        await db.execute(
+            select(ShoppingListItem).where(ShoppingListItem.id == item_id, ShoppingListItem.shopping_list_id == sl.id)
+        )
+    ).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Shopping list item not found")
+    await db.delete(item)
+    await db.commit()
+    return {"deleted": str(item_id)}
+
+
 @router.post("/shopping-lists", status_code=status.HTTP_201_CREATED)
 async def create_shopping_list(
     body: ShoppingListCreate,
@@ -365,6 +443,9 @@ async def create_shopping_list(
     store = (await db.execute(select(Store).where(Store.id == body.store_id))).scalar_one_or_none()
     if not store:
         raise HTTPException(status_code=404, detail="Store not found")
+    sv = (await db.execute(select(StoreVerification).where(StoreVerification.store_id == body.store_id))).scalar_one_or_none()
+    if sv and sv.status == "suspended":
+        raise HTTPException(status_code=403, detail="Store is currently suspended and cannot accept pickup lists")
     sl = ShoppingList(
         user_id=current_user.id,
         store_id=body.store_id,
@@ -579,15 +660,36 @@ async def cancel_my_pickup(
     db: AsyncSession = Depends(get_db),
 ):
     pr = (
-        await db.execute(select(PickupRequest).where(PickupRequest.id == pickup_id, PickupRequest.user_id == current_user.id))
+        await db.execute(
+            select(PickupRequest)
+            .where(PickupRequest.id == pickup_id, PickupRequest.user_id == current_user.id)
+            .with_for_update()
+        )
     ).scalar_one_or_none()
     if not pr:
         raise HTTPException(status_code=404, detail="Pickup request not found")
-    if pr.status in ("collected", "cancelled", "expired"):
+    if pr.status in ("collected", "cancelled", "expired", "declined"):
         raise HTTPException(status_code=400, detail=f"Cannot cancel pickup in '{pr.status}' state.")
+    if pr.stock_reserved and not pr.stock_released:
+        pr_items = (
+            await db.execute(select(PickupRequestItem).where(PickupRequestItem.pickup_request_id == pr.id))
+        ).scalars().all()
+        for item in pr_items:
+            if item.item_status == "unavailable" or item.confirmed_qty <= 0:
+                continue
+            sp = (
+                await db.execute(
+                    select(StoreProduct)
+                    .where(StoreProduct.store_id == pr.store_id, StoreProduct.product_id == item.product_id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if sp:
+                sp.reserved_stock = max(0, sp.reserved_stock - item.confirmed_qty)
+        pr.stock_released = True
     pr.status = "cancelled"
     hist = json.loads(pr.status_history_json or "[]")
-    hist.append({"status": "cancelled", "at": datetime.now(timezone.utc).isoformat()})
+    hist.append({"status": "cancelled", "by": current_user.username, "at": datetime.now(timezone.utc).isoformat()})
     pr.status_history_json = json.dumps(hist)
     await db.commit()
     return {"id": str(pr.id), "status": pr.status}
@@ -626,12 +728,43 @@ async def mark_notification_read(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    n = (await db.execute(select(Notification).where(Notification.id == notif_id))).scalar_one_or_none()
+    n = (
+        await db.execute(
+            select(Notification).where(
+                Notification.id == notif_id,
+                (Notification.user_id == current_user.id)
+                | ((Notification.user_id.is_(None)) & (Notification.target_role == "customer")),
+            )
+        )
+    ).scalar_one_or_none()
     if not n:
         raise HTTPException(status_code=404, detail="Notification not found")
     n.is_read = True
     await db.commit()
     return {"id": str(n.id), "is_read": True}
+
+
+@router.delete("/account")
+async def anonymize_customer_account(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """GDPR self-service PII anonymization & draft list cleanup."""
+    prof = (await db.execute(select(CustomerProfile).where(CustomerProfile.user_id == current_user.id))).scalar_one_or_none()
+    if prof:
+        prof.phone = None
+        prof.email = None
+        prof.phone_verified = False
+        prof.email_verified = False
+        prof.saved_locations_json = "[]"
+        prof.saved_product_ids_json = "[]"
+    drafts = (
+        await db.execute(select(ShoppingList).where(ShoppingList.user_id == current_user.id, ShoppingList.status == "draft"))
+    ).scalars().all()
+    for d in drafts:
+        await db.delete(d)
+    await db.commit()
+    return {"status": "anonymized", "user": current_user.username}
 
 
 @router.delete("/restock-requests/{req_id}")

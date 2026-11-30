@@ -87,6 +87,9 @@ class StoreStaff(Base):
     store_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("stores.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     staff_name: Mapped[str] = mapped_column(String(128), nullable=False)
     staff_email: Mapped[str] = mapped_column(String(128), nullable=False)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default="inventory_clerk")
@@ -202,6 +205,8 @@ class PickupRequest(Base):
     estimated_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
     shopkeeper_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     payment_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="pay_at_store")
+    stock_reserved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    stock_released: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     status_history_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -354,3 +359,20 @@ class PlatformSetting(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value_json: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class PriceHistory(Base):
+    __tablename__ = "price_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stores.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    selling_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    purchase_cost: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    discount_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    changed_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
