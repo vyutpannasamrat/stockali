@@ -10,6 +10,7 @@ import {
   getInventoryHealth,
   getObservabilityStatus,
   getSparkReconciliation,
+  triggerScheduledPipeline,
 } from "@/lib/api";
 
 const MODULES = [
@@ -38,8 +39,10 @@ export default function CommandCenterPage() {
   const [obs, setObs] = useState<any>(null);
   const [recon, setRecon] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [runningPipeline, setRunningPipeline] = useState(false);
+  const [pipelineMsg, setPipelineMsg] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadData = () => {
     Promise.all([
       getAbcXyz(),
       getInventoryHealth(),
@@ -55,7 +58,25 @@ export default function CommandCenterPage() {
         setRecon(r);
       })
       .catch(() => setErr("Sign in as retailer1 or admin1 on /login to load live DS & Big Data telemetry."));
+  };
+
+  useEffect(() => {
+    loadData();
   }, []);
+
+  const handleRunPipeline = async () => {
+    setRunningPipeline(true);
+    setPipelineMsg(null);
+    try {
+      const res = await triggerScheduledPipeline(true);
+      setPipelineMsg(`Pipeline ${res.status} (${res.trigger}) — outbox published: ${res.outbox?.published ?? 0}, consumed: ${res.consumed?.consumed ?? 0}`);
+      loadData();
+    } catch {
+      setPipelineMsg("Failed to trigger pipeline cycle (requires retailer or admin role).");
+    } finally {
+      setRunningPipeline(false);
+    }
+  };
 
   return (
     <AppShell
@@ -130,6 +151,59 @@ export default function CommandCenterPage() {
             <Link href="/dashboard/graph-explorer" className="text-xs text-blue-600 hover:underline mt-0.5 inline-block">
               Open Interactive Graph Explorer →
             </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Pipeline Automation & Run History */}
+      {obs && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Pipeline Automation & Recent Runs</h3>
+              <p className="text-xs text-slate-500">
+                Scheduler: {obs.scheduler?.enabled ? `Enabled (${obs.scheduler.interval_seconds}s)` : "Manual / On-demand"} ·
+                Last status: <span className="font-semibold text-slate-700">{obs.scheduler?.last_status || "idle"}</span>
+              </p>
+            </div>
+            <button
+              onClick={handleRunPipeline}
+              disabled={runningPipeline}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold"
+            >
+              {runningPipeline ? "Running..." : "Run Pipeline Cycle"}
+            </button>
+          </div>
+          {pipelineMsg && (
+            <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">{pipelineMsg}</div>
+          )}
+          <div className="max-h-48 overflow-y-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-1.5 pr-3">Pipeline</th>
+                  <th className="py-1.5 pr-3">Stage</th>
+                  <th className="py-1.5 pr-3">Status</th>
+                  <th className="py-1.5 pr-3">In / Out</th>
+                  <th className="py-1.5 pr-3">Started</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(obs.recent_runs || []).slice(0, 6).map((r: any) => (
+                  <tr key={r.id}>
+                    <td className="py-1.5 pr-3 font-semibold">{r.pipeline_name}</td>
+                    <td className="py-1.5 pr-3">{r.stage}</td>
+                    <td className="py-1.5 pr-3">
+                      <span className={`px-2 py-0.5 rounded font-semibold ${r.status === "succeeded" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="py-1.5 pr-3">{r.records_in} / {r.records_out}</td>
+                    <td className="py-1.5 pr-3 text-slate-500">{new Date(r.started_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

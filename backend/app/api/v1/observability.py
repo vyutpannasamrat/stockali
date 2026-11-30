@@ -22,6 +22,7 @@ from app.streaming.pipeline import (
     run_medallion_pipeline,
 )
 from app.streaming.registry import list_registered_artifacts
+from app.streaming.scheduler import get_scheduler_status, run_scheduled_pipeline
 
 router = APIRouter()
 
@@ -96,6 +97,7 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
         "kafka": kafka_status,
         "apicurio": apicurio_status,
         "spark": spark_status,
+        "scheduler": get_scheduler_status(),
         "outbox": outbox_counts,
         "dlq_total": dlq_count,
         "recent_runs": [
@@ -164,3 +166,13 @@ async def trigger_medallion_pipeline(
 async def get_spark_reconciliation(db: AsyncSession = Depends(get_db)):
     """Reconcile Spark Silver/Gold outputs against PostgreSQL and Phase 1 Python Medallion."""
     return await reconcile_spark_outputs(db)
+
+
+@router.post("/scheduler/run")
+async def trigger_scheduled_pipeline(
+    include_medallion: bool = True,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "admin")),
+):
+    """Trigger an idempotent, overlap-protected Big Data pipeline cycle (Outbox -> Kafka -> Bronze -> Silver -> Gold)."""
+    return await run_scheduled_pipeline(db, trigger="manual_api", include_medallion=include_medallion)

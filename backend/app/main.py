@@ -17,12 +17,17 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+from app.streaming.scheduler import start_background_scheduler, stop_background_scheduler
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("STOCKALI backend starting up...")
     logger.info(f"Environment: {settings.environment}")
     logger.info(f"Synthetic data mode: {settings.data_is_synthetic}")
+    start_background_scheduler()
     yield
+    await stop_background_scheduler()
     logger.info("STOCKALI backend shutting down...")
 
 

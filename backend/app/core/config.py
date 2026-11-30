@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     kafka_bootstrap_servers: str = "kafka:9092"
     apicurio_registry_url: str = "http://apicurio:8080/apis/registry/v2"
 
+    # Phase 6 Lightweight Pipeline Scheduler
+    pipeline_scheduler_enabled: bool = False
+    pipeline_scheduler_interval_seconds: int = 900
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.cors_origins.split(",")]

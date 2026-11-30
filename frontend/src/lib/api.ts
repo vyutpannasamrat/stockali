@@ -444,6 +444,11 @@ export async function getSparkReconciliation() {
   return res.data;
 }
 
+export async function triggerScheduledPipeline(includeMedallion: boolean = true) {
+  const res = await api.post(`/api/v1/observability/scheduler/run?include_medallion=${includeMedallion}`);
+  return res.data;
+}
+
 
 export async function updateShoppingList(
   listId: string,

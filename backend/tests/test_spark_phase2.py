@@ -71,3 +71,60 @@ def test_spark_streaming_isolated_prefix_and_no_duplicates():
     assert not df_stream.empty
     assert df_stream["event_id"].isna().sum() == 0
     assert df_stream["event_id"].nunique() == len(df_stream)
+
+
+@pytest.mark.asyncio
+async def test_scheduler_status_rbac_and_overlap_protection():
+    from app.streaming.scheduler import _scheduler_lock
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Unauthenticated rejected
+        r_unauth = await client.post("/api/v1/observability/scheduler/run")
+        assert r_unauth.status_code == 401
+
+        # Customer role rejected
+        cust_login = await client.post(
+            "/api/v1/auth/login",
+            data={"username": "customer1", "password": "stockali123"},
+        )
+        assert cust_login.status_code == 200
+        cust_hdr = {"Authorization": f"Bearer {cust_login.json()['access_token']}"}
+        r_cust = await client.post("/api/v1/observability/scheduler/run", headers=cust_hdr)
+        assert r_cust.status_code == 403
+
+        # Retailer allowed -> executes idempotent cycle (without re-aggregating full medallion to keep test fast)
+        ret_login = await client.post(
+            "/api/v1/auth/login",
+            data={"username": "retailer1", "password": "stockali123"},
+        )
+        assert ret_login.status_code == 200
+        ret_hdr = {"Authorization": f"Bearer {ret_login.json()['access_token']}"}
+
+        r_run = await client.post(
+            "/api/v1/observability/scheduler/run?include_medallion=false",
+            headers=ret_hdr,
+        )
+        assert r_run.status_code == 200
+        body = r_run.json()
+        assert body["status"] == "succeeded"
+        assert "run_id" in body
+
+        # Overlap protection when lock is held
+        await _scheduler_lock.acquire()
+        try:
+            r_overlap = await client.post(
+                "/api/v1/observability/scheduler/run?include_medallion=false",
+                headers=ret_hdr,
+            )
+            assert r_overlap.status_code == 200
+            assert r_overlap.json()["status"] == "skipped_overlap"
+        finally:
+            _scheduler_lock.release()
+
+        # Observability status includes scheduler metadata
+        r_status = await client.get("/api/v1/observability/status")
+        assert r_status.status_code == 200
+        sched = r_status.json()["scheduler"]
+        assert "enabled" in sched
+        assert "interval_seconds" in sched
+        assert sched["last_status"] == "succeeded"
