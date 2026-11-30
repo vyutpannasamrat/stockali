@@ -1126,6 +1126,18 @@ async def update_pickup_status(
             message=f"Your pickup request #{str(pr.id)[:8]} is now '{body.status}'. Pay at store on collection.",
         )
     )
+    sub_items = [it for it in pr_items if it.item_status == "substitution_proposed"]
+    if sub_items:
+        subs_desc = ", ".join(it.proposed_substitution or "alternative" for it in sub_items)
+        db.add(
+            Notification(
+                user_id=pr.user_id,
+                target_role="customer",
+                category="substitution_proposed",
+                title="Substitution Proposed",
+                message=f"Store proposed substitution(s) for pickup #{str(pr.id)[:8]}: {subs_desc}. Please accept or reject.",
+            )
+        )
     await db.commit()
     return {"id": str(pr.id), "status": pr.status}
 

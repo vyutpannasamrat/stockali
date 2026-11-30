@@ -328,8 +328,18 @@ export default function ShoppingListsPage() {
                 {pk.store_address} {pk.opening_hours ? `· Hours: ${pk.opening_hours}` : ""}
               </div>
               <div className="text-slate-700">
-                Est. Total: <b>₹{pk.estimated_total}</b> · Payment: <b>Pay at Store</b> (No in-app payment)
+                {["accepted", "packing", "ready", "collected"].includes(pk.status) ? (
+                  <>Confirmed Est. Total: <b>₹{pk.estimated_total}</b></>
+                ) : (
+                  <>Est. Total: <b>₹{pk.estimated_total}</b></>
+                )}{" "}
+                · Payment: <b>Pay at Store</b> (No in-app payment)
               </div>
+              {pk.status === "submitted" && (
+                <div className="px-2.5 py-1.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium">
+                  Awaiting store stock confirmation — please wait for store acceptance before visiting.
+                </div>
+              )}
               <div className="space-y-1 pt-1">
                 {(pk.items || []).map((it: any) => (
                   <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 px-2 py-1 rounded">

@@ -194,8 +194,9 @@ async def test_phase2_phase3_draft_edit_sub_cancel_restock_notify_and_catalog():
         cancel_r = await client.post(f"/api/v1/customer/pickups/{pk_id}/cancel", headers=c_hdr)
         assert cancel_r.status_code == 200 and cancel_r.json()["status"] == "cancelled"
 
-        # 3. Mark notification read (SHR-D-06)
+        # 3. Mark notification read (SHR-D-06) & verify substitution_proposed notification (B2C-L-04)
         notifs = (await client.get("/api/v1/customer/notifications", headers=c_hdr)).json()
+        assert any(n.get("category") == "substitution_proposed" for n in notifs)
         if notifs:
             mr = await client.post(f"/api/v1/customer/notifications/{notifs[0]['id']}/read", headers=c_hdr)
             assert mr.status_code == 200 and mr.json()["is_read"] is True
