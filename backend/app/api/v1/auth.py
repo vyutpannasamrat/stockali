@@ -54,7 +54,12 @@ async def register(
     payload: UserCreate,
     db: AsyncSession = Depends(get_db),
 ):
-    """Register a new user (customer, retailer, or admin)."""
+    """Register a new customer or retailer user (admin self-registration is forbidden)."""
+    if payload.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator accounts cannot be self-registered",
+        )
     result = await db.execute(select(User).where(User.username == payload.username))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Username already exists")

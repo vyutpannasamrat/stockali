@@ -109,12 +109,11 @@ export default function LoginPage() {
               <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
               <select
                 value={role}
-                onChange={(e) => setRole(e.target.value as any)}
+                onChange={(e) => setRole(e.target.value as "customer" | "retailer")}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               >
                 <option value="customer">Customer</option>
-                <option value="retailer">Retailer</option>
-                <option value="admin">Administrator</option>
+                <option value="retailer">Retailer (Business Account)</option>
               </select>
             </div>
           )}

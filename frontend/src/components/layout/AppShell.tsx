@@ -15,6 +15,7 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Menu,
   Network,
   Package,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   Store,
   TrendingUp,
   UserCheck,
+  X,
 } from "lucide-react";
 import { SyntheticBadge } from "@/components/synthetic-badge";
 
@@ -55,6 +57,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<{ username: string; role: string } | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     const uname = localStorage.getItem("stockali_username");
@@ -74,9 +77,23 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
+      {/* Mobile overlay */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/50 md:hidden"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0">
-        <div className="px-5 py-5 border-b border-slate-800">
+      <aside
+        aria-label="Primary navigation"
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 transition-transform duration-200 md:static md:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
             <BarChart3 className="w-6 h-6 text-blue-400" />
             <div>
@@ -84,6 +101,14 @@ export function AppShell({
               <div className="text-[11px] text-slate-400">Demand-Aware Retail</div>
             </div>
           </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+            className="md:hidden p-1.5 rounded text-slate-300 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
@@ -138,15 +163,25 @@ export function AppShell({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-            {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation menu"
+              className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{title}</h1>
+              {subtitle && <p className="text-xs sm:text-sm text-slate-500">{subtitle}</p>}
+            </div>
           </div>
           <SyntheticBadge />
         </header>
 
-        <main className="flex-1 p-6 space-y-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-7xl w-full mx-auto">{children}</main>
       </div>
     </div>
   );

@@ -48,6 +48,13 @@ async def test_security_protected_endpoints_and_rbac():
 @pytest.mark.asyncio
 async def test_security_cross_customer_isolation_dedup_and_pickup_transitions():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Public admin self-registration must be rejected
+        r_admin_reg = await client.post(
+            "/api/v1/auth/register",
+            json={"username": f"bad_admin_{uuid.uuid4().hex[:6]}", "password": "StrongPassword123!", "role": "admin"},
+        )
+        assert r_admin_reg.status_code == 403
+
         # Login customer1
         c1_login = await client.post("/api/v1/auth/login", data={"username": "customer1", "password": "stockali123"})
         c1_hdr = {"Authorization": f"Bearer {c1_login.json()['access_token']}"}
