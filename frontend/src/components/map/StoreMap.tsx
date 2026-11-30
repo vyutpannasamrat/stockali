@@ -42,7 +42,14 @@ export default function StoreMap({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        {features.map((f) => {
+        {features
+          .filter(
+            (f) =>
+              Array.isArray(f?.geometry?.coordinates) &&
+              Number.isFinite(f.geometry.coordinates[0]) &&
+              Number.isFinite(f.geometry.coordinates[1])
+          )
+          .map((f) => {
           const [lon, lat] = f.geometry.coordinates;
           const p = f.properties;
           const color =

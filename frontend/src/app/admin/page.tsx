@@ -9,10 +9,12 @@ import {
   getAdminSupportRequests,
   getAdminVerifications,
   getHealth,
+  getPendingRetailers,
   mergeAdminCategories,
   purgeCustomerEventsRetention,
   resolveAdminSupportRequest,
   reviewAdminVerification,
+  reviewRetailerOnboarding,
   validateAdminCatalog,
 } from "@/lib/api";
 
@@ -23,6 +25,7 @@ export default function AdminPage() {
   const [overview, setOverview] = useState<any>(null);
   const [health, setHealth] = useState<any>(null);
   const [verifications, setVerifications] = useState<any[]>([]);
+  const [pendingRetailers, setPendingRetailers] = useState<any[]>([]);
   const [staleItems, setStaleItems] = useState<any[]>([]);
   const [catalogDq, setCatalogDq] = useState<any>(null);
   const [supportReqs, setSupportReqs] = useState<any[]>([]);
@@ -36,9 +39,10 @@ export default function AdminPage() {
     const h = await getHealth().catch(() => null);
     setHealth(h);
     try {
-      const [ov, vr, st, dq, sp, al] = await Promise.all([
+      const [ov, vr, pr, st, dq, sp, al] = await Promise.all([
         getAdminOverview(),
         getAdminVerifications(),
+        getPendingRetailers(),
         getAdminStaleInventory(),
         validateAdminCatalog(),
         getAdminSupportRequests(),
@@ -46,6 +50,7 @@ export default function AdminPage() {
       ]);
       setOverview(ov);
       setVerifications(vr);
+      setPendingRetailers(pr);
       setStaleItems(st);
       setCatalogDq(dq);
       setSupportReqs(sp);
@@ -132,8 +137,46 @@ export default function AdminPage() {
       )}
 
       {tab === "verification" && (
-        <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900">Retailer Verification &amp; Store Suspension</h3>
+        <div className="space-y-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Retailer Account Onboarding Applications ({pendingRetailers.length})</h3>
+            {pendingRetailers.length === 0 ? (
+              <div className="text-xs text-slate-500">No retailer onboarding applications recorded.</div>
+            ) : (
+              pendingRetailers.map((u) => (
+                <div key={u.user_id} className="p-3 rounded-lg border border-slate-200 text-xs flex items-center justify-between gap-3">
+                  <div>
+                    <span className="font-bold text-slate-900">{u.username}</span> · role: <span className="font-mono">{u.role}</span> · status:{" "}
+                    <span className="font-semibold uppercase">{u.retailer_status}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => {
+                        await reviewRetailerOnboarding(u.user_id, "approved", "Approved via Admin Portal");
+                        setMsg(`Approved retailer '${u.username}'.`);
+                        await loadAll();
+                      }}
+                      className="px-2.5 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-semibold"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await reviewRetailerOnboarding(u.user_id, "rejected", "Rejected via Admin Portal");
+                        setMsg(`Rejected retailer '${u.username}'.`);
+                        await loadAll();
+                      }}
+                      className="px-2.5 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-semibold"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">Store Verification &amp; Suspension</h3>
           {verifications.map((v) => (
             <div key={v.store_id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-2">
               <div className="flex items-center justify-between">
@@ -161,6 +204,7 @@ export default function AdminPage() {
               </div>
             </div>
           ))}
+          </div>
         </div>
       )}
 

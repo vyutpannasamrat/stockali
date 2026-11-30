@@ -17,6 +17,22 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (
+      typeof window !== "undefined" &&
+      error?.response?.status === 401 &&
+      !String(error?.config?.url || "").includes("/auth/login")
+    ) {
+      localStorage.removeItem("stockali_token");
+      localStorage.removeItem("stockali_username");
+      localStorage.removeItem("stockali_role");
+    }
+    return Promise.reject(error);
+  }
+);
+
 // ── Auth ──────────────────────────────────────────────────────────────────────
 export interface TokenResponse {
   access_token: string;
@@ -547,5 +563,37 @@ export async function mergeAdminCategories(source_category: string, target_categ
 
 export async function purgeCustomerEventsRetention(retention_days = 365) {
   const res = await api.post("/api/v1/admin/retention/purge", { retention_days });
+  return res.data;
+}
+
+export async function getPendingRetailers() {
+  const res = await api.get("/api/v1/admin/retailers/pending");
+  return res.data;
+}
+
+export async function reviewRetailerOnboarding(userId: string, decision: "approved" | "rejected", note: string) {
+  const res = await api.post(`/api/v1/admin/retailers/${userId}/review`, { decision, note });
+  return res.data;
+}
+
+export async function bulkUpdatePrices(
+  storeId: string,
+  items: Array<{
+    product_id: string;
+    selling_price: number;
+    purchase_cost: number;
+    min_acceptable_price: number;
+    discount_pct?: number;
+    is_published?: boolean;
+  }>
+) {
+  const res = await api.post("/api/v1/retailer/prices/bulk", { store_id: storeId, items });
+  return res.data;
+}
+
+export async function sendReadyPickupReminders(minAgeMinutes = 120) {
+  const res = await api.post("/api/v1/retailer/pickups/send-reminders", null, {
+    params: { min_age_minutes: minAgeMinutes },
+  });
   return res.data;
 }

@@ -17,9 +17,11 @@ export default function MapPage() {
   const [lon, setLon] = useState(77.5946);
   const [radiusKm, setRadiusKm] = useState(25);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
+    setError(null);
     try {
       const [geo, list] = await Promise.all([
         getStoresGeoJSON(),
@@ -27,6 +29,8 @@ export default function MapPage() {
       ]);
       setFeatures(geo.features || []);
       setStores(list);
+    } catch {
+      setError("Unable to load store locations. Please retry.");
     } finally {
       setLoading(false);
     }
@@ -84,10 +88,17 @@ export default function MapPage() {
         </button>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
+          <span>{error}</span>
+          <button onClick={load} className="underline font-semibold">Retry</button>
+        </div>
+      )}
+
       <StoreMap
         features={features}
         center={[lat, lon]}
-        onSelectStore={(id) => router.push(`/inventory?store_id=${id}`)}
+        onSelectStore={(id) => router.push(`/stores/${id}`)}
       />
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -12,17 +12,28 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"customer" | "retailer" | "admin">("retailer");
+  const [role, setRole] = useState<"customer" | "retailer">("customer");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
+    if (mode === "register") {
+      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        setError("Password must be at least 8 characters and include a letter and a digit.");
+        return;
+      }
+    }
     setLoading(true);
     try {
       if (mode === "register") {
-        await register(username, password, role);
+        const reg = await register(username, password, role);
+        if (reg?.retailer_status === "pending") {
+          setNotice("Retailer application submitted (pending Admin approval). Signed in with customer access until approved.");
+        }
       }
       const res = await login(username, password);
       localStorage.setItem("stockali_token", res.access_token);
@@ -32,7 +43,8 @@ export default function LoginPage() {
       else if (res.role === "admin") router.push("/admin");
       else router.push("/dashboard");
     } catch (err: any) {
-      setError(err?.response?.data?.detail || "Authentication failed");
+      const detail = err?.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Authentication failed");
     } finally {
       setLoading(false);
     }
@@ -41,8 +53,9 @@ export default function LoginPage() {
   function fillDemo(u: string) {
     setMode("login");
     setUsername(u);
-    setPassword("stockali123");
+    setPassword("");
     setError(null);
+    setNotice("Enter your local development password configured in .env.");
   }
 
   return (
@@ -118,6 +131,11 @@ export default function LoginPage() {
             </div>
           )}
 
+          {notice && (
+            <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
+              {notice}
+            </div>
+          )}
           {error && (
             <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
               {error}
