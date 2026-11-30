@@ -403,7 +403,11 @@ async def submit_shopping_list(
     db: AsyncSession = Depends(get_db),
 ):
     sl = (
-        await db.execute(select(ShoppingList).where(ShoppingList.id == list_id, ShoppingList.user_id == current_user.id))
+        await db.execute(
+            select(ShoppingList)
+            .where(ShoppingList.id == list_id, ShoppingList.user_id == current_user.id)
+            .with_for_update()
+        )
     ).scalar_one_or_none()
     if not sl:
         raise HTTPException(status_code=404, detail="Shopping list not found")

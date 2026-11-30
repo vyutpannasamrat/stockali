@@ -1,4 +1,5 @@
 """Security Acceptance Tests (Section G): Isolation, RBAC, State Transitions, Deduplication, Privacy, Audit, Secrets & Input Validation."""
+import asyncio
 import uuid
 
 import pytest
@@ -149,3 +150,82 @@ async def test_security_privacy_audit_secrets_and_csv_validation():
         assert rev.status_code == 200
         logs = (await client.get("/api/v1/admin/audit-logs", headers=a_hdr)).json()
         assert any(note in str(log) for log in logs)
+
+
+@pytest.mark.asyncio
+async def test_security_concurrent_inventory_reservation_and_duplicate_submit():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        c_login = await client.post("/api/v1/auth/login", data={"username": "customer1", "password": "stockali123"})
+        c_hdr = {"Authorization": f"Bearer {c_login.json()['access_token']}"}
+        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
+        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+        prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
+        pid = prods[0]["id"]
+        cmp_data = (await client.get("/api/v1/products/compare", params={"product_id": pid})).json()
+        item = cmp_data["items"][0]
+        sid = item["store_id"]
+
+        # 1. Concurrent duplicate shopping-list submit: 5 parallel requests -> exactly 1 succeeds (201), 4 rejected (409)
+        r_sl = await client.post(
+            "/api/v1/customer/shopping-lists",
+            json={"store_id": sid, "title": "Concurrent Submit Test", "items": [{"product_id": pid, "quantity": 1}]},
+            headers=c_hdr,
+        )
+        assert r_sl.status_code == 201
+        sl_id = r_sl.json()["id"]
+
+        sub_resps = await asyncio.gather(
+            *[client.post(f"/api/v1/customer/shopping-lists/{sl_id}/submit", headers=c_hdr) for _ in range(5)]
+        )
+        codes = [r.status_code for r in sub_resps]
+        assert codes.count(201) == 1, f"Expected exactly 1 concurrent 201, got {codes}"
+        assert codes.count(409) == 4, f"Expected 4 concurrent 409s, got {codes}"
+
+        # 2. Invalid/negative inventory adjustments rejected
+        bad_recv = await client.post(
+            "/api/v1/retailer/movements",
+            json={"store_id": sid, "product_id": pid, "movement_type": "received", "quantity_delta": -5, "reason": "bad"},
+            headers=r_hdr,
+        )
+        assert bad_recv.status_code == 400
+
+        over_res = await client.post(
+            "/api/v1/retailer/movements",
+            json={"store_id": sid, "product_id": pid, "movement_type": "reserved", "quantity_delta": 999999, "reason": "oversell"},
+            headers=r_hdr,
+        )
+        assert over_res.status_code == 409
+
+        # 3. Concurrent stock reservation race condition test: ensure 2 parallel reservations for full stock never both succeed
+        # First add 5 units so stock >= 5, read exact stock via store profile, then race 2 reservations of full stock
+        add_r = await client.post(
+            "/api/v1/retailer/movements",
+            json={"store_id": sid, "product_id": pid, "movement_type": "received", "quantity_delta": 5, "reason": "race test prep"},
+            headers=r_hdr,
+        )
+        assert add_r.status_code == 201
+        avail = add_r.json()["new_stock"]
+
+        race_resps = await asyncio.gather(
+            client.post(
+                "/api/v1/retailer/movements",
+                json={"store_id": sid, "product_id": pid, "movement_type": "reserved", "quantity_delta": avail, "reason": "race 1"},
+                headers=r_hdr,
+            ),
+            client.post(
+                "/api/v1/retailer/movements",
+                json={"store_id": sid, "product_id": pid, "movement_type": "reserved", "quantity_delta": avail, "reason": "race 2"},
+                headers=r_hdr,
+            ),
+        )
+        race_codes = [r.status_code for r in race_resps]
+        assert race_codes.count(201) == 1, f"Race condition! Expected 1 reservation to succeed, got {race_codes}"
+        assert race_codes.count(409) == 1, f"Expected 1 reservation to fail with 409, got {race_codes}"
+
+        # Restore stock so downstream tests remain unaffected
+        await client.post(
+            "/api/v1/retailer/movements",
+            json={"store_id": sid, "product_id": pid, "movement_type": "received", "quantity_delta": avail - 5, "reason": "race test cleanup"},
+            headers=r_hdr,
+        )

@@ -319,17 +319,28 @@ async def record_stock_movement(
 ):
     sp = (
         await db.execute(
-            select(StoreProduct).where(StoreProduct.store_id == body.store_id, StoreProduct.product_id == body.product_id)
+            select(StoreProduct)
+            .where(StoreProduct.store_id == body.store_id, StoreProduct.product_id == body.product_id)
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if not sp:
         raise HTTPException(status_code=404, detail="Store-product listing not found")
 
+    if body.movement_type in ("received", "return") and body.quantity_delta <= 0:
+        raise HTTPException(status_code=400, detail=f"Quantity must be positive for '{body.movement_type}' movements")
+
     if body.movement_type in ("sale", "damaged", "missing", "expired", "reserved") and body.quantity_delta > 0:
         delta = -body.quantity_delta
     else:
         delta = body.quantity_delta
-    new_stock = max(0, sp.current_stock + delta)
+    if sp.current_stock + delta < 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Insufficient stock: available {sp.current_stock}, requested reduction {abs(delta)}",
+        )
+    prev_stock = sp.current_stock
+    new_stock = prev_stock + delta
     sp.current_stock = new_stock
 
     mv = StockMovement(
@@ -351,7 +362,14 @@ async def record_stock_movement(
         store_id=str(body.store_id),
         product_id=str(body.product_id),
         event_source="retailer_stock_movement",
-        payload={"current_stock": new_stock, "reorder_point": sp.reorder_point, "stock_out": new_stock == 0},
+        payload={
+            "previous_stock": prev_stock,
+            "new_stock": new_stock,
+            "quantity_delta": delta,
+            "reorder_point": sp.reorder_point,
+            "pending_orders": sp.pending_orders,
+            "is_synthetic": False,
+        },
     )
     await db.commit()
     return {"id": str(mv.id), "new_stock": new_stock, "quantity_delta": delta}
