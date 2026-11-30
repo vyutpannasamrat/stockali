@@ -7,13 +7,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
-from sqlalchemy import func, select
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
-from app.models import Product, Store, StoreProduct, User
+from app.models import CustomerEvent, Product, Store, StoreProduct, User
 from app.models.platform_v3 import (
     AuditLog,
     PlatformSetting,
@@ -316,3 +316,84 @@ async def merge_duplicate_products(
     )
     await db.commit()
     return {"canonical_product_id": str(canon.id), "merged_from": str(dup.id), "reassigned_listings": moved}
+
+
+class CategoryMergeBody(BaseModel):
+    source_category: str = Field(min_length=1, max_length=64)
+    target_category: str = Field(min_length=1, max_length=64)
+
+
+class RetentionPurgeBody(BaseModel):
+    retention_days: int = Field(default=365, ge=90, le=3650)
+
+
+@router.post("/categories/merge")
+async def merge_product_categories(
+    body: CategoryMergeBody,
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    src = body.source_category.strip()
+    dst = body.target_category.strip()
+    if src == dst:
+        raise HTTPException(status_code=400, detail="Source and target categories must differ")
+    res = await db.execute(update(Product).where(Product.category == src).values(category=dst))
+    reassigned = int(res.rowcount or 0)
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="category_merged",
+            target_type="category",
+            target_id=dst,
+            details_json=json.dumps({"source_category": src, "target_category": dst, "reassigned_products": reassigned}),
+        )
+    )
+    await db.commit()
+    return {"source_category": src, "target_category": dst, "reassigned_products": reassigned}
+
+
+@router.get("/catalog/validate")
+async def validate_catalog_standards(
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    prods = (await db.execute(select(Product).order_by(Product.name))).scalars().all()
+    issues = []
+    for p in prods:
+        missing = []
+        if not p.brand:
+            missing.append("brand")
+        if not p.barcode:
+            missing.append("barcode")
+        if not p.pack_size:
+            missing.append("pack_size")
+        if p.unit_price <= 0:
+            missing.append("valid_price")
+        if missing:
+            issues.append({"product_id": str(p.id), "sku": p.sku, "name": p.name, "missing_fields": missing})
+    return {"total_products": len(prods), "products_with_issues": len(issues), "issues": issues[:50]}
+
+
+@router.post("/retention/purge")
+async def purge_old_customer_events(
+    body: RetentionPurgeBody,
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Purge raw CustomerEvent rows older than retention_days while preserving Sales, Pickups & AuditLogs."""
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=body.retention_days)
+    res = await db.execute(delete(CustomerEvent).where(CustomerEvent.event_date < cutoff))
+    purged = int(res.rowcount or 0)
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="customer_events_retention_purge",
+            target_type="customer_events",
+            target_id=cutoff.isoformat(),
+            details_json=json.dumps({"retention_days": body.retention_days, "purged_rows": purged}),
+        )
+    )
+    await db.commit()
+    return {"retention_days": body.retention_days, "cutoff_date": cutoff.isoformat(), "purged_rows": purged}

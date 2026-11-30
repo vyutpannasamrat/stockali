@@ -499,3 +499,48 @@ export async function updateStockThresholds(
   const res = await api.patch(`/api/v1/retailer/thresholds/${storeId}/${productId}`, payload);
   return res.data;
 }
+
+export async function getAdminVerifications() {
+  const res = await api.get("/api/v1/admin/verifications");
+  return res.data;
+}
+
+export async function reviewAdminVerification(storeId: string, decision: string, note: string) {
+  const res = await api.post(`/api/v1/admin/verifications/${storeId}/review`, { decision, note });
+  return res.data;
+}
+
+export async function getAdminStaleInventory() {
+  const res = await api.get("/api/v1/admin/stale-inventory");
+  return res.data;
+}
+
+export async function getAdminSupportRequests() {
+  const res = await api.get("/api/v1/admin/support-requests");
+  return res.data;
+}
+
+export async function resolveAdminSupportRequest(reqId: string, status: string, resolution_notes: string) {
+  const res = await api.post(`/api/v1/admin/support-requests/${reqId}/resolve`, { status, resolution_notes });
+  return res.data;
+}
+
+export async function getAdminAuditLogs() {
+  const res = await api.get("/api/v1/admin/audit-logs");
+  return res.data;
+}
+
+export async function validateAdminCatalog() {
+  const res = await api.get("/api/v1/admin/catalog/validate");
+  return res.data;
+}
+
+export async function mergeAdminCategories(source_category: string, target_category: string) {
+  const res = await api.post("/api/v1/admin/categories/merge", { source_category, target_category });
+  return res.data;
+}
+
+export async function purgeCustomerEventsRetention(retention_days = 365) {
+  const res = await api.post("/api/v1/admin/retention/purge", { retention_days });
+  return res.data;
+}

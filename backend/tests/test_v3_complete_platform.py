@@ -302,3 +302,38 @@ async def test_phase3_retailer_batches_thresholds_trends_and_bulk():
             headers=r_hdr,
         )
         assert bulk.status_code == 200 and bulk.json()["updated"] == 1
+
+
+@pytest.mark.asyncio
+async def test_phase4_admin_governance_catalog_and_retention():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        a_login = await client.post("/api/v1/auth/login", data={"username": "admin1", "password": "stockali123"})
+        a_hdr = {"Authorization": f"Bearer {a_login.json()['access_token']}"}
+        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
+        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+        # Non-admin rejected (403)
+        assert (await client.get("/api/v1/admin/catalog/validate", headers=r_hdr)).status_code == 403
+        assert (
+            await client.post("/api/v1/admin/retention/purge", json={"retention_days": 365}, headers=r_hdr)
+        ).status_code == 403
+
+        # Catalog DQ validation
+        dq = await client.get("/api/v1/admin/catalog/validate", headers=a_hdr)
+        assert dq.status_code == 200 and dq.json()["total_products"] >= 1
+
+        # Category merge (non-destructive no-op category -> Groceries) + AuditLog check
+        cm = await client.post(
+            "/api/v1/admin/categories/merge",
+            json={"source_category": "__nonexistent_cat__", "target_category": "Groceries"},
+            headers=a_hdr,
+        )
+        assert cm.status_code == 200 and cm.json()["reassigned_products"] == 0
+
+        # Retention purge (>3650d safe no-op) + AuditLog check
+        rp = await client.post("/api/v1/admin/retention/purge", json={"retention_days": 3650}, headers=a_hdr)
+        assert rp.status_code == 200 and "purged_rows" in rp.json()
+
+        logs = (await client.get("/api/v1/admin/audit-logs", headers=a_hdr)).json()
+        actions = {l["action"] for l in logs}
+        assert "category_merged" in actions and "customer_events_retention_purge" in actions
