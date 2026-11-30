@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
+import { ErrorBanner } from "@/components/ui/FeedbackStates";
 import {
   decideDiscount,
   decideHighlight,
+  getApiErrorMessage,
   getRestockCategories,
   getRetailerBatches,
   getRetailerDiscounts,
@@ -15,12 +17,14 @@ import {
   getRetailerRestockTrends,
   getRetailerStaff,
   getRetailerVerification,
+  isForbiddenError,
   updateRetailerPickupStatus,
 } from "@/lib/api";
 
 type TabKey = "pickups" | "batches" | "movements" | "pricing" | "categories" | "verification";
 
 export default function RetailerOperationsPage() {
+  const [simpleMode] = useSimpleMode();
   const [tab, setTab] = useState<TabKey>("pickups");
   const [pickups, setPickups] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
@@ -33,9 +37,20 @@ export default function RetailerOperationsPage() {
   const [staff, setStaff] = useState<any[]>([]);
   const [restockTrends, setRestockTrends] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("tab") as TabKey | null;
+      if (param && ["pickups", "batches", "movements", "pricing", "categories", "verification"].includes(param)) {
+        setTab(param);
+      }
+    }
+  }, []);
 
   async function loadAll() {
     setError(null);
+    setForbidden(false);
     try {
       const [pk, ba, mv, pr, dc, rc, hl, vr, st, rt] = await Promise.all([
         getRetailerPickups(),
@@ -59,8 +74,9 @@ export default function RetailerOperationsPage() {
       setVerifications(vr);
       setStaff(st);
       setRestockTrends(rt?.planned_vs_actual || []);
-    } catch {
-      setError("Retailer or Admin role required. Sign in as retailer1 on /login.");
+    } catch (err) {
+      setForbidden(isForbiddenError(err));
+      setError(getApiErrorMessage(err, "Retailer or Admin role required. Sign in as retailer1 on /login."));
     }
   }
 
@@ -70,26 +86,29 @@ export default function RetailerOperationsPage() {
 
   return (
     <AppShell
-      title="Retailer Store Operations"
-      subtitle="Pickup lifecycle, batches & FEFO expiry, stock movements, pricing, smart discounts, restock categories & verification"
+      title="Store Operations"
+      subtitle="Manage pickup orders, stock batches, pricing, restock schedules, and store settings"
     >
-      {error && <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={loadAll} />}
 
       <div className="flex flex-wrap gap-2 bg-white p-3 rounded-xl border border-slate-200">
         {(
           [
             { id: "pickups", label: `Pickup Orders (${pickups.length})` },
-            { id: "batches", label: `Batches & Expiry (${batches.length})` },
-            { id: "movements", label: `Stock Movements (${movements.length})` },
-            { id: "pricing", label: `Pricing & Smart Discounts (${discounts.length})` },
-            { id: "categories", label: `Restock Categories (${categories.length})` },
-            { id: "verification", label: `Verification, Staff & Highlights` },
+            { id: "batches", label: `Expiry & Batches (${batches.length})` },
+            { id: "movements", label: `Sales & Stock Log (${movements.length})` },
+            { id: "pricing", label: `Pricing & Discounts (${discounts.length})` },
+            { id: "categories", label: `Restock Rules (${categories.length})` },
+            { id: "verification", label: `Settings & Staff` },
           ] as { id: TabKey; label: string }[]
         ).map((t) => (
           <button
             key={t.id}
+            type="button"
             onClick={() => setTab(t.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+            className={`min-h-[44px] px-4 py-2 rounded-lg font-semibold ${
+              simpleMode ? "text-sm" : "text-xs"
+            } ${
               tab === t.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >

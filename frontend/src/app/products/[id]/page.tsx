@@ -1,10 +1,26 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Bell, MapPin, PackageX, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { Bell, CheckCircle2, ClipboardList, MapPin, PackageX, Store } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { createRestockRequest, getProductDetail, recordCustomerEvent } from "@/lib/api";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import {
+  createRestockRequest,
+  createShoppingList,
+  getApiErrorMessage,
+  getProductDetail,
+  recordCustomerEvent,
+} from "@/lib/api";
+
+const CITY_PRESETS = [
+  { label: "Bengaluru", lat: 12.9716, lon: 77.5946 },
+  { label: "Hyderabad", lat: 17.385, lon: 78.4867 },
+  { label: "Chennai", lat: 13.0827, lon: 80.2707 },
+  { label: "Mumbai", lat: 19.076, lon: 72.8777 },
+  { label: "New Delhi", lat: 28.6139, lon: 77.209 },
+];
 
 export default function ProductDetailPage() {
   const params = useParams();
@@ -12,11 +28,15 @@ export default function ProductDetailPage() {
   const [data, setData] = useState<any>(null);
   const [lat, setLat] = useState(12.9716);
   const [lon, setLon] = useState(77.5946);
+  const [radiusKm, setRadiusKm] = useState(15);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
+    if (!productId) return;
     setLoading(true);
+    setError(null);
     try {
       const res = await getProductDetail(productId, { lat, lon });
       setData(res);
@@ -25,154 +45,224 @@ export default function ProductDetailPage() {
         session_id: "web_customer_session",
         event_type: "view",
       }).catch(() => {});
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Unable to load product availability."));
     } finally {
       setLoading(false);
     }
-  }
+  }, [productId, lat, lon]);
 
   useEffect(() => {
-    if (productId) load();
-  }, [productId]);
+    load();
+  }, [load]);
 
   async function handleNotifyMe(storeId: string, storeName: string) {
-    await createRestockRequest({ store_id: storeId, product_id: productId });
-    setToast(`Restock notification requested for ${storeName} (logged as notify_me signal).`);
+    try {
+      await createRestockRequest({ store_id: storeId, product_id: productId });
+      setToast(`We'll notify you when ${data?.product?.name || "this item"} is back in stock at ${storeName}.`);
+    } catch (err) {
+      setToast(getApiErrorMessage(err, "Please sign in to request stock notifications."));
+    }
   }
 
   async function handleUnavailablePickup(storeId: string, storeName: string) {
-    await recordCustomerEvent({
-      store_id: storeId,
-      product_id: productId,
-      session_id: `pickup_${Date.now()}`,
-      event_type: "unavailable_pickup",
-    });
-    setToast(`Recorded unavailable pickup event at ${storeName} (F3 signal).`);
+    try {
+      await recordCustomerEvent({
+        store_id: storeId,
+        product_id: productId,
+        session_id: `pickup_${Date.now()}`,
+        event_type: "unavailable_pickup",
+      });
+      setToast(`Thanks! We've let ${storeName} know you wanted to pick up this item.`);
+    } catch {
+      setToast("Could not record feedback right now.");
+    }
   }
 
-  async function handleOosSearch(storeId: string, storeName: string) {
-    await recordCustomerEvent({
-      store_id: storeId,
-      product_id: productId,
-      session_id: `oos_${Date.now()}`,
-      event_type: "oos_search",
-    });
-    setToast(`Recorded out-of-stock search at ${storeName} (F2 signal).`);
+  async function handleAddToList(storeId: string, storeName: string) {
+    try {
+      await createShoppingList({
+        store_id: storeId,
+        title: `${storeName} List`,
+        allow_substitutions: true,
+        items: [{ product_id: productId, quantity: 1 }],
+      });
+      setToast(`Added ${data?.product?.name || "item"} to a new shopping list for ${storeName}.`);
+    } catch (err) {
+      setToast(getApiErrorMessage(err, "Sign in as a customer to add items to your shopping list."));
+    }
   }
+
+  const filteredAvailability = (data?.availability || []).filter(
+    (st: any) => st.distance_km === null || st.distance_km === undefined || st.distance_km <= radiusKm
+  );
 
   return (
     <AppShell
       title={data?.product?.name || "Product Availability"}
-      subtitle={data?.product ? `SKU: ${data.product.sku} · ${data.product.category}` : ""}
+      subtitle={data?.product ? `${data.product.category}` : "Check availability and compare nearby stores"}
     >
       {toast && (
-        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{toast}</span>
+        <div
+          role="status"
+          className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            <span>{toast}</span>
+          </span>
+          <Link href="/shopping-lists" className="text-xs font-semibold underline text-emerald-900">
+            View Shopping Lists
+          </Link>
         </div>
       )}
 
-      {loading || !data ? (
+      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      {loading ? (
         <div className="h-48 rounded-xl bg-slate-200 animate-pulse" />
-      ) : (
+      ) : !data ? null : (
         <div className="space-y-6">
-          <div className="bg-white p-6 rounded-xl border border-slate-200 flex flex-wrap justify-between gap-4">
-            <div className="space-y-1 max-w-xl">
-              <div className="text-xs font-semibold text-blue-600 uppercase">
-                {data.product.category} · {data.product.demand_pattern} demand
+          {/* Product Header */}
+          <div className="bg-white p-5 sm:p-6 rounded-xl border border-slate-200 flex flex-wrap justify-between gap-4">
+            <div className="space-y-1.5 max-w-xl">
+              <div className="text-xs font-semibold text-blue-700 uppercase tracking-wide">
+                {data.product.category}
               </div>
               <h2 className="text-2xl font-bold text-slate-900">{data.product.name}</h2>
               <p className="text-sm text-slate-600">{data.product.description}</p>
             </div>
-            <div className="text-right">
-              <div className="text-xs text-slate-500">Unit Price</div>
+            <div className="text-left sm:text-right">
+              <div className="text-xs text-slate-500">Typical Price</div>
               <div className="text-2xl font-bold text-slate-900">
                 ₹{Number(data.product.unit_price).toFixed(2)}
               </div>
             </div>
           </div>
 
+          {/* Location & Radius Controls */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-semibold text-slate-900 flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-blue-600" /> Nearby Store Availability (PostGIS)
+                <MapPin className="w-4 h-4 text-blue-600" /> Compare Nearby Stores
               </h3>
-              <div className="flex items-center gap-2 text-xs">
-                <span>Ref Lat/Lon:</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={lat}
-                  onChange={(e) => setLat(Number(e.target.value))}
-                  className="w-24 px-2 py-1 border rounded"
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  value={lon}
-                  onChange={(e) => setLon(Number(e.target.value))}
-                  className="w-24 px-2 py-1 border rounded"
-                />
-                <button
-                  onClick={load}
-                  className="px-3 py-1 rounded bg-slate-900 text-white font-medium"
-                >
-                  Update
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {CITY_PRESETS.map((c) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={() => {
+                      setLat(c.lat);
+                      setLon(c.lon);
+                    }}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                      Math.abs(lat - c.lat) < 0.01 && Math.abs(lon - c.lon) < 0.01
+                        ? "bg-blue-600 border-blue-600 text-white"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="divide-y divide-slate-100">
-              {data.availability.map((st: any) => (
-                <div
-                  key={st.store_id}
-                  className="py-3.5 flex flex-wrap items-center justify-between gap-4"
-                >
-                  <div>
-                    <div className="font-medium text-slate-900">{st.store_name}</div>
-                    <div className="text-xs text-slate-500">
-                      {st.address} · {st.region}
-                      {st.distance_km !== null && ` · ${st.distance_km} km away`}
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <label htmlFor="product-radius" className="text-sm font-medium text-slate-700">
+                Search distance: <span className="font-bold text-blue-700">{radiusKm} km</span>
+              </label>
+              <input
+                id="product-radius"
+                type="range"
+                min={2}
+                max={25}
+                value={radiusKm}
+                onChange={(e) => setRadiusKm(Number(e.target.value))}
+                className="flex-1 min-w-[160px] max-w-xs accent-blue-600"
+              />
+            </div>
+
+            {/* Store Comparison List */}
+            {filteredAvailability.length === 0 ? (
+              <EmptyState
+                title="No stores found within this distance"
+                description={`Try increasing your search distance beyond ${radiusKm} km or selecting another city.`}
+              />
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredAvailability.map((st: any) => (
+                  <div
+                    key={st.store_id}
+                    className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/stores/${st.store_id}`}
+                          className="font-semibold text-slate-900 hover:text-blue-600 flex items-center gap-1.5"
+                        >
+                          <Store className="w-4 h-4 text-slate-400" />
+                          {st.store_name}
+                        </Link>
+                        {st.distance_km !== null && st.distance_km !== undefined && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                            {st.distance_km} km away
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {st.address} · {st.region}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {st.stock_status === "out_of_stock" ? (
+                        <>
+                          <span className="px-3 py-1 rounded-full bg-red-100 text-red-800 text-xs font-semibold">
+                            Out of Stock
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleNotifyMe(st.store_id, st.store_name)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                          >
+                            <Bell className="w-4 h-4" /> Notify Me
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUnavailablePickup(st.store_id, st.store_name)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700"
+                          >
+                            <PackageX className="w-4 h-4" /> Request Item
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                              st.stock_status === "low_stock"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            {st.stock_status === "low_stock"
+                              ? `Low Stock (${st.current_stock} left)`
+                              : `In Stock (${st.current_stock})`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAddToList(st.store_id, st.store_name)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                          >
+                            <ClipboardList className="w-4 h-4" /> Add to List
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    {st.stock_status === "out_of_stock" ? (
-                      <>
-                        <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800 text-xs font-semibold">
-                          Out of Stock (0)
-                        </span>
-                        <button
-                          onClick={() => handleNotifyMe(st.store_id, st.store_name)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
-                        >
-                          <Bell className="w-3.5 h-3.5" /> Notify Me
-                        </button>
-                        <button
-                          onClick={() => handleUnavailablePickup(st.store_id, st.store_name)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium"
-                        >
-                          <PackageX className="w-3.5 h-3.5" /> Unavailable Pickup
-                        </button>
-                        <button
-                          onClick={() => handleOosSearch(st.store_id, st.store_name)}
-                          className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs"
-                        >
-                          Log OOS Search
-                        </button>
-                      </>
-                    ) : st.stock_status === "low_stock" ? (
-                      <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">
-                        Low Stock ({st.current_stock} left)
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
-                        In Stock ({st.current_stock})
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

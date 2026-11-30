@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   Boxes,
-  DollarSign,
-  Package,
-  Radio,
+  ChevronDown,
+  Compass,
+  PackageCheck,
+  ShoppingBag,
   TrendingUp,
 } from "lucide-react";
 import {
@@ -19,55 +20,81 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
-import { getDashboard, getStockoutAlerts, getStores } from "@/lib/api";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import {
+  getApiErrorMessage,
+  getDashboard,
+  getRetailerPickups,
+  getStockoutAlerts,
+  getStores,
+  isForbiddenError,
+} from "@/lib/api";
 
 export default function DashboardPage() {
+  const [simpleMode] = useSimpleMode();
   const [stores, setStores] = useState<any[]>([]);
   const [storeId, setStoreId] = useState<string>("");
   const [dash, setDash] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
+  const [pendingPickups, setPendingPickups] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
 
-  async function load(sid?: string) {
+  const load = useCallback(async (sid?: string) => {
     setLoading(true);
+    setError(null);
+    setForbidden(false);
     try {
-      const [d, a, st] = await Promise.all([
+      const [d, a, st, pk] = await Promise.all([
         getDashboard(sid || undefined),
         getStockoutAlerts(sid || undefined),
-        stores.length ? Promise.resolve(stores) : getStores(),
+        getStores(),
+        getRetailerPickups().catch(() => []),
       ]);
       setDash(d);
       setAlerts(a);
-      if (!stores.length) setStores(st);
+      setStores(st);
+      const activePickups = (pk || []).filter(
+        (p: any) => p.status === "submitted" || p.status === "accepted" || p.status === "packing"
+      );
+      setPendingPickups(activePickups.length);
+    } catch (err) {
+      setForbidden(isForbiddenError(err));
+      setError(getApiErrorMessage(err, "Unable to load store overview."));
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   const k = dash?.kpis;
+  const btnSize = simpleMode ? "min-h-[54px] text-base px-5" : "min-h-[44px] text-sm px-4";
 
   return (
     <AppShell
-      title="Retailer Intelligence Dashboard"
-      subtitle="Live inventory health, observed sales, unmet-demand signals, and 7-day forecasts"
+      title="Store Overview"
+      subtitle="Pending pickup orders, low-stock alerts, today's sales, and restocking actions"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
-        <div className="text-sm font-medium text-slate-700">Scope Filter</div>
+        <label htmlFor="dashboard-store-filter" className="text-sm font-semibold text-slate-700">
+          Store Filter
+        </label>
         <select
+          id="dashboard-store-filter"
           value={storeId}
           onChange={(e) => {
             setStoreId(e.target.value);
             load(e.target.value);
           }}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm bg-white"
+          className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
         >
-          <option value="">All Stores (Network-Wide)</option>
+          <option value="">All My Stores</option>
           {stores.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name} ({s.region})
@@ -76,144 +103,192 @@ export default function DashboardPage() {
         </select>
       </div>
 
-      {loading || !k ? (
+      {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={() => load(storeId)} />}
+
+      {loading ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-28 rounded-xl bg-slate-200 animate-pulse" />
           ))}
         </div>
-      ) : (
+      ) : !k ? null : (
         <>
+          {/* Priority Operational Cards */}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard
-              icon={<Package className="w-5 h-5 text-blue-600" />}
-              label="Total Products"
-              value={String(k.total_products)}
-              sub={`${k.total_stores} monitored stores`}
+              simple={simpleMode}
+              icon={<PackageCheck className="w-5 h-5 text-blue-600" />}
+              label="Pending Pickup Orders"
+              value={String(pendingPickups)}
+              sub="Orders waiting to be packed or collected"
             />
             <KpiCard
-              icon={<DollarSign className="w-5 h-5 text-emerald-600" />}
-              label="Inventory Cost Value"
-              value={`₹${Number(k.inventory_value).toLocaleString()}`}
-              sub={`7d revenue: ₹${Number(k.weekly_revenue).toLocaleString()}`}
-            />
-            <KpiCard
-              icon={<Boxes className="w-5 h-5 text-indigo-600" />}
-              label="Observed Weekly Sales"
-              value={`${k.weekly_sales_units} units`}
-              sub={`Latest day: ${k.daily_sales_units} units`}
-            />
-            <KpiCard
-              icon={<TrendingUp className="w-5 h-5 text-violet-600" />}
-              label="7d Forecasted Demand (F2)"
-              value={`${k.forecasted_demand_7d} units`}
-              sub="Estimated demand (LightGBM F2)"
-            />
-            <KpiCard
+              simple={simpleMode}
               icon={<AlertTriangle className="w-5 h-5 text-amber-600" />}
-              label="Low-Stock SKUs"
-              value={String(k.low_stock_products)}
-              sub="At or below reorder point"
+              label="Low-Stock Products"
+              value={String(k.low_stock_products + k.stockout_products)}
+              sub={`${k.stockout_products} out of stock`}
             />
             <KpiCard
-              icon={<AlertTriangle className="w-5 h-5 text-red-600" />}
-              label="Stock-Out SKUs"
-              value={String(k.stockout_products)}
-              sub="Zero units on hand"
+              simple={simpleMode}
+              icon={<ShoppingBag className="w-5 h-5 text-emerald-600" />}
+              label="Recent Sales"
+              value={`${k.daily_sales_units} units`}
+              sub={`7-day total: ${k.weekly_sales_units} units`}
             />
             <KpiCard
-              icon={<Radio className="w-5 h-5 text-rose-600" />}
-              label="Unmet Demand Signals (7d)"
-              value={String(k.unmet_demand_signals_7d)}
-              sub="OOS searches + notify-me + pickup"
+              simple={simpleMode}
+              icon={<Boxes className="w-5 h-5 text-indigo-600" />}
+              label="7-Day Revenue"
+              value={`₹${Number(k.weekly_revenue).toLocaleString()}`}
+              sub={`${k.total_products} active items`}
             />
-            <div className="bg-blue-600 text-white p-5 rounded-xl flex flex-col justify-between">
-              <div className="text-xs uppercase tracking-wider opacity-80">Next Action</div>
-              <div className="font-semibold text-sm">Review Replenishment Orders</div>
-              <Link href="/replenishment" className="text-xs underline font-medium">
-                Open Replenishment Engine →
-              </Link>
-            </div>
           </div>
 
-          {/* 30-day Observed Sales Chart */}
+          {/* Large Primary Action Buttons */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Link
+              href="/retailer/operations?tab=pickups"
+              className={`${btnSize} rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center justify-center gap-2`}
+            >
+              <PackageCheck className="w-5 h-5" />
+              Review Pickup Orders
+            </Link>
+            <Link
+              href="/inventory"
+              className={`${btnSize} rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold flex items-center justify-center gap-2`}
+            >
+              <Boxes className="w-5 h-5" />
+              Update Stock &amp; Record Sale
+            </Link>
+            <Link
+              href="/replenishment"
+              className={`${btnSize} rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-2`}
+            >
+              <Compass className="w-5 h-5" />
+              Restock Products
+            </Link>
+          </div>
+
+          {/* Important Low-Stock Alerts */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900">
-                30-Day Observed Sales Trend (Units Sold)
+            <div className="flex items-center justify-between gap-2">
+              <h2 className={`font-bold text-slate-900 ${simpleMode ? "text-lg" : "text-base"}`}>
+                Important Stock Alerts
               </h2>
-              <span className="text-xs text-slate-500">Strictly observed sales (censored by stock)</span>
-            </div>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={dash.sales_trend_30d}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip />
-                  <Area
-                    type="monotone"
-                    dataKey="observed_sales"
-                    stroke="#2563eb"
-                    fill="#bfdbfe"
-                    name="Observed Sales"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Stockout Alerts */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-slate-900">Top Stock-Out &amp; Low-Stock Alerts</h2>
-              <Link href="/inventory" className="text-xs text-blue-600 font-medium hover:underline">
+              <Link href="/inventory" className="text-sm text-blue-600 font-medium hover:underline">
                 Manage Inventory →
               </Link>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="text-xs text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2">Store</th>
-                    <th className="py-2">Product</th>
-                    <th className="py-2">SKU</th>
-                    <th className="py-2 text-right">Stock</th>
-                    <th className="py-2 text-right">Reorder Pt</th>
-                    <th className="py-2 text-right">Pending</th>
-                    <th className="py-2">Risk</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {alerts.slice(0, 12).map((a) => (
-                    <tr key={`${a.store_id}-${a.product_id}`}>
-                      <td className="py-2.5 font-medium text-slate-800">{a.store_name}</td>
-                      <td className="py-2.5 text-slate-700">{a.product_name}</td>
-                      <td className="py-2.5 font-mono text-xs text-slate-500">{a.sku}</td>
-                      <td className="py-2.5 text-right font-semibold">{a.current_stock}</td>
-                      <td className="py-2.5 text-right text-slate-500">{a.reorder_point}</td>
-                      <td className="py-2.5 text-right text-slate-500">{a.pending_orders}</td>
-                      <td className="py-2.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                            a.risk_level === "critical"
-                              ? "bg-red-100 text-red-800"
-                              : a.risk_level === "high"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-yellow-100 text-yellow-800"
-                          }`}
-                        >
-                          {a.risk_level}
-                        </span>
-                      </td>
+            {alerts.length === 0 ? (
+              <EmptyState
+                title="All stocked up"
+                description="No low-stock or out-of-stock alerts right now."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className={`w-full text-left ${simpleMode ? "text-base" : "text-sm"}`}>
+                  <thead className="text-xs text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 pr-3">Store</th>
+                      <th className="py-2 pr-3">Product</th>
+                      <th className="py-2 pr-3 text-right">On Hand</th>
+                      <th className="py-2 pr-3 text-right">Reorder At</th>
+                      <th className="py-2">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {alerts.slice(0, simpleMode ? 6 : 12).map((a) => (
+                      <tr key={`${a.store_id}-${a.product_id}`}>
+                        <td className="py-2.5 pr-3 font-medium text-slate-800">{a.store_name}</td>
+                        <td className="py-2.5 pr-3 text-slate-700">{a.product_name}</td>
+                        <td className="py-2.5 pr-3 text-right font-semibold">{a.current_stock}</td>
+                        <td className="py-2.5 pr-3 text-right text-slate-500">{a.reorder_point}</td>
+                        <td className="py-2.5">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              a.risk_level === "critical"
+                                ? "bg-red-100 text-red-800"
+                                : a.risk_level === "high"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-yellow-100 text-yellow-800"
+                            }`}
+                          >
+                            {a.risk_level === "critical" ? "Out / Critical" : "Low Stock"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
-          <ResearchDisclaimer />
+          {/* 30-day Sales Trend (hidden in Simple Mode to reduce clutter) */}
+          {!simpleMode && (
+            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold text-slate-900">30-Day Sales Trend (Units Sold)</h2>
+                <span className="text-xs text-slate-500">Observed store sales</span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={dash.sales_trend_30d}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Area
+                      type="monotone"
+                      dataKey="observed_sales"
+                      stroke="#2563eb"
+                      fill="#bfdbfe"
+                      name="Sales"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {/* Optional Advanced Analytics Disclosure */}
+          <details className="bg-white p-5 rounded-xl border border-slate-200">
+            <summary className="cursor-pointer font-semibold text-slate-800 text-sm flex items-center justify-between list-none">
+              <span className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-blue-600" />
+                Advanced Analytics &amp; Demand Forecasting (Optional)
+              </span>
+              <ChevronDown className="w-4 h-4 text-slate-500" />
+            </summary>
+            <div className="pt-4 mt-4 border-t border-slate-100 space-y-4">
+              <div className="grid sm:grid-cols-2 gap-3 text-sm">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-xs text-slate-500">7-Day Forecasted Demand (F2)</div>
+                  <div className="text-lg font-bold text-slate-900">{k.forecasted_demand_7d} units</div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-xs text-slate-500">Unmet Demand Signals (7d)</div>
+                  <div className="text-lg font-bold text-slate-900">{k.unmet_demand_signals_7d}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link href="/forecasts" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
+                  Demand Forecasting
+                </Link>
+                <Link href="/signals" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
+                  Demand Signals
+                </Link>
+                <Link href="/research" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
+                  F2 vs F0+ Research
+                </Link>
+                <Link href="/dashboard/command-center" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
+                  Command Center
+                </Link>
+              </div>
+              <ResearchDisclaimer />
+            </div>
+          </details>
         </>
       )}
     </AppShell>
@@ -225,20 +300,22 @@ function KpiCard({
   label,
   value,
   sub,
+  simple = false,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   sub: string;
+  simple?: boolean;
 }) {
   return (
     <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-500">{label}</span>
+        <span className={`font-medium text-slate-600 ${simple ? "text-sm" : "text-xs"}`}>{label}</span>
         {icon}
       </div>
-      <div className="text-2xl font-bold text-slate-900">{value}</div>
-      <div className="text-xs text-slate-500">{sub}</div>
+      <div className={`font-bold text-slate-900 ${simple ? "text-3xl" : "text-2xl"}`}>{value}</div>
+      <div className={`text-slate-500 ${simple ? "text-sm" : "text-xs"}`}>{sub}</div>
     </div>
   );
 }

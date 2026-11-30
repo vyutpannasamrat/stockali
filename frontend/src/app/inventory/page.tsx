@@ -17,11 +17,19 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(true);
 
   async function loadStores() {
-    const st = await getStores();
-    setStores(st);
-    if (st.length > 0) {
-      setStoreId(st[0].id);
-      await loadInv(st[0].id);
+    setErr(null);
+    try {
+      const st = await getStores();
+      setStores(st);
+      if (st.length > 0) {
+        setStoreId(st[0].id);
+        await loadInv(st[0].id);
+      } else {
+        setLoading(false);
+      }
+    } catch {
+      setErr("Unable to load stores. Please try again.");
+      setLoading(false);
     }
   }
 

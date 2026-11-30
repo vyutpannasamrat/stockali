@@ -2,14 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
+import { ConfirmDialog, ErrorBanner } from "@/components/ui/FeedbackStates";
 import {
   getAdminAuditLogs,
   getAdminOverview,
   getAdminStaleInventory,
   getAdminSupportRequests,
   getAdminVerifications,
+  getApiErrorMessage,
   getHealth,
   getPendingRetailers,
+  isForbiddenError,
   mergeAdminCategories,
   purgeCustomerEventsRetention,
   resolveAdminSupportRequest,
@@ -34,8 +37,17 @@ export default function AdminPage() {
   const [dstCat, setDstCat] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   async function loadAll() {
+    setError(null);
+    setForbidden(false);
     const h = await getHealth().catch(() => null);
     setHealth(h);
     try {
@@ -56,7 +68,8 @@ export default function AdminPage() {
       setSupportReqs(sp);
       setAuditLogs(al);
     } catch (e: any) {
-      setError(e?.response?.data?.detail || "Administrator role required. Sign in as admin1 on /login.");
+      setForbidden(isForbiddenError(e));
+      setError(getApiErrorMessage(e, "Administrator role required. Sign in as admin1 on /login."));
     }
   }
 
@@ -69,8 +82,19 @@ export default function AdminPage() {
       title="Administrator & Governance Control Centre"
       subtitle="Store verification, suspension, catalogue governance, stale inventory, support & immutable audit logs"
     >
-      {error && (
-        <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">{error}</div>
+      {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={loadAll} />}
+      {confirmState && (
+        <ConfirmDialog
+          open={confirmState.open}
+          title={confirmState.title}
+          message={confirmState.message}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={async () => {
+            const fn = confirmState.onConfirm;
+            setConfirmState(null);
+            await fn();
+          }}
+        />
       )}
       {msg && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
@@ -161,12 +185,20 @@ export default function AdminPage() {
                       Approve
                     </button>
                     <button
-                      onClick={async () => {
-                        await reviewRetailerOnboarding(u.user_id, "rejected", "Rejected via Admin Portal");
-                        setMsg(`Rejected retailer '${u.username}'.`);
-                        await loadAll();
-                      }}
-                      className="px-2.5 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-semibold"
+                      type="button"
+                      onClick={() =>
+                        setConfirmState({
+                          open: true,
+                          title: "Reject Retailer Application",
+                          message: `Are you sure you want to reject '${u.username}'? Their account will remain restricted to customer access.`,
+                          onConfirm: async () => {
+                            await reviewRetailerOnboarding(u.user_id, "rejected", "Rejected via Admin Portal");
+                            setMsg(`Rejected retailer '${u.username}'.`);
+                            await loadAll();
+                          },
+                        })
+                      }
+                      className="min-h-[44px] px-3 py-1.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-semibold"
                     >
                       Reject
                     </button>
@@ -191,12 +223,25 @@ export default function AdminPage() {
                 {["verified", "additional_docs_requested", "suspended", "rejected"].map((dec) => (
                   <button
                     key={dec}
-                    onClick={async () => {
-                      await reviewAdminVerification(v.store_id, dec, `Admin review: ${dec}`);
-                      setMsg(`Updated ${v.store_name} to '${dec}'.`);
-                      await loadAll();
+                    type="button"
+                    onClick={() => {
+                      const run = async () => {
+                        await reviewAdminVerification(v.store_id, dec, `Admin review: ${dec}`);
+                        setMsg(`Updated ${v.store_name} to '${dec}'.`);
+                        await loadAll();
+                      };
+                      if (dec === "suspended" || dec === "rejected") {
+                        setConfirmState({
+                          open: true,
+                          title: `Confirm Store ${dec === "suspended" ? "Suspension" : "Rejection"}`,
+                          message: `Are you sure you want to mark '${v.store_name}' as ${dec}?`,
+                          onConfirm: run,
+                        });
+                      } else {
+                        run();
+                      }
                     }}
-                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 font-semibold capitalize"
+                    className="min-h-[44px] px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 font-semibold capitalize"
                   >
                     {dec.replace(/_/g, " ")}
                   </button>
@@ -228,25 +273,41 @@ export default function AdminPage() {
                 className="border border-slate-200 rounded px-2.5 py-1.5"
               />
               <button
-                onClick={async () => {
+                type="button"
+                onClick={() => {
                   if (!srcCat || !dstCat) return;
-                  const res = await mergeAdminCategories(srcCat, dstCat);
-                  setMsg(`Merged '${res.source_category}' -> '${res.target_category}' (${res.reassigned_products} products).`);
-                  setSrcCat("");
-                  setDstCat("");
-                  await loadAll();
+                  setConfirmState({
+                    open: true,
+                    title: "Merge Categories",
+                    message: `Reassign all products from '${srcCat}' to '${dstCat}'?`,
+                    onConfirm: async () => {
+                      const res = await mergeAdminCategories(srcCat, dstCat);
+                      setMsg(`Merged '${res.source_category}' -> '${res.target_category}' (${res.reassigned_products} products).`);
+                      setSrcCat("");
+                      setDstCat("");
+                      await loadAll();
+                    },
+                  });
                 }}
-                className="px-3 py-1.5 rounded bg-slate-900 text-white font-semibold"
+                className="min-h-[44px] px-3 py-1.5 rounded bg-slate-900 text-white font-semibold"
               >
                 Merge Categories
               </button>
               <button
-                onClick={async () => {
-                  const res = await purgeCustomerEventsRetention(365);
-                  setMsg(`Retention purge (>365d): removed ${res.purged_rows} raw event rows.`);
-                  await loadAll();
-                }}
-                className="px-3 py-1.5 rounded border border-slate-300 text-slate-700 font-semibold"
+                type="button"
+                onClick={() =>
+                  setConfirmState({
+                    open: true,
+                    title: "Purge Old Event Data",
+                    message: "Permanently delete raw customer event rows older than 365 days?",
+                    onConfirm: async () => {
+                      const res = await purgeCustomerEventsRetention(365);
+                      setMsg(`Retention purge (>365d): removed ${res.purged_rows} raw event rows.`);
+                      await loadAll();
+                    },
+                  })
+                }
+                className="min-h-[44px] px-3 py-1.5 rounded border border-red-300 text-red-700 hover:bg-red-50 font-semibold"
               >
                 Run 365d Event Retention Purge
               </button>

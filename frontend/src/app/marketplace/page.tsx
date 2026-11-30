@@ -2,11 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, Tag, ArrowRight } from "lucide-react";
+import { MapPin, Search, Tag, ArrowRight, ClipboardList } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { getCategories, getProducts, recordCustomerEvent } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 export default function MarketplacePage() {
+  const { t } = useI18n();
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -51,30 +54,61 @@ export default function MarketplacePage() {
 
   return (
     <AppShell
-      title="Customer Marketplace"
-      subtitle="Discover local products, check nearby store stock, and request restocks"
+      title="Local Marketplace"
+      subtitle="Search everyday products, compare nearby store prices, and reserve for pickup"
     >
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Link
+          href="/map"
+          className="min-h-[48px] flex items-center justify-between p-4 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 transition"
+        >
+          <span className="flex items-center gap-2.5 text-sm font-semibold text-blue-900">
+            <MapPin className="w-5 h-5 text-blue-600" />
+            {t("customer.nearbyStores")} (2–25 km)
+          </span>
+          <ArrowRight className="w-4 h-4 text-blue-700" />
+        </Link>
+        <Link
+          href="/shopping-lists"
+          className="min-h-[48px] flex items-center justify-between p-4 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition"
+        >
+          <span className="flex items-center gap-2.5 text-sm font-semibold text-emerald-900">
+            <ClipboardList className="w-5 h-5 text-emerald-600" />
+            {t("nav.shoppingList")} & {t("nav.orders")}
+          </span>
+          <ArrowRight className="w-4 h-4 text-emerald-700" />
+        </Link>
+      </div>
+
       <form
         onSubmit={handleSearch}
         className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center"
       >
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <label htmlFor="marketplace-search" className="sr-only">
+            {t("customer.searchPlaceholder")}
+          </label>
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
           <input
+            id="marketplace-search"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search products by name or SKU..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm"
+            placeholder={t("customer.searchPlaceholder")}
+            className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm"
           />
         </div>
+        <label htmlFor="marketplace-category" className="sr-only">
+          Category
+        </label>
         <select
+          id="marketplace-category"
           value={selectedCat}
           onChange={(e) => {
             setSelectedCat(e.target.value);
             load(query, e.target.value);
           }}
-          className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+          className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
         >
           <option value="">All Categories</option>
           {categories.map((c) => (
@@ -85,16 +119,14 @@ export default function MarketplacePage() {
         </select>
         <button
           type="submit"
-          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium"
+          className="min-h-[44px] px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
         >
-          Search
+          {t("customer.searchBtn")}
         </button>
       </form>
 
       {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-          {error}
-        </div>
+        <ErrorBanner message={error} onRetry={() => load(query, selectedCat)} />
       )}
 
       {loading ? (
@@ -104,9 +136,23 @@ export default function MarketplacePage() {
           ))}
         </div>
       ) : products.length === 0 ? (
-        <div className="p-10 text-center bg-white rounded-xl border border-slate-200 text-sm text-slate-500">
-          No products matched your search.
-        </div>
+        <EmptyState
+          title="No products found"
+          description="Try a different search word or select All Categories."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setSelectedCat("");
+                load("", "");
+              }}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium"
+            >
+              Show All Products
+            </button>
+          }
+        />
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {products.map((p) => (

@@ -3,14 +3,17 @@
 import React, { useEffect, useState } from "react";
 import { ClipboardList, PackageCheck, Plus, Send } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import {
   cancelCustomerPickup,
   createShoppingList,
   deleteShoppingList,
+  getApiErrorMessage,
   getCustomerPickups,
   getProducts,
   getShoppingLists,
   getStores,
+  isForbiddenError,
   removeShoppingListItem,
   respondToSubstitution,
   submitShoppingList,
@@ -18,6 +21,7 @@ import {
 } from "@/lib/api";
 
 export default function ShoppingListsPage() {
+  const [activeTab, setActiveTab] = useState<"lists" | "orders">("lists");
   const [stores, setStores] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [lists, setLists] = useState<any[]>([]);
@@ -29,19 +33,38 @@ export default function ShoppingListsPage() {
   const [title, setTitle] = useState("My Store Pickup List");
   const [notes, setNotes] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.search.includes("tab=orders")) {
+      setActiveTab("orders");
+    }
+  }, []);
 
   async function load() {
-    const [st, pr] = await Promise.all([getStores(), getProducts({ limit: 50 })]);
-    setStores(st);
-    setProducts(pr);
-    if (!storeId && st.length) setStoreId(st[0].id);
-    if (!productId && pr.length) setProductId(pr[0].id);
+    setLoading(true);
+    setError(null);
+    setForbidden(false);
     try {
-      const [sl, pk] = await Promise.all([getShoppingLists(), getCustomerPickups()]);
-      setLists(sl);
-      setPickups(pk);
-    } catch {
-      setMsg("Sign in as customer1 on /login to create shopping lists and track pickup requests.");
+      const [st, pr] = await Promise.all([getStores(), getProducts({ limit: 50 })]);
+      setStores(st);
+      setProducts(pr);
+      if (!storeId && st.length) setStoreId(st[0].id);
+      if (!productId && pr.length) setProductId(pr[0].id);
+      try {
+        const [sl, pk] = await Promise.all([getShoppingLists(), getCustomerPickups()]);
+        setLists(sl);
+        setPickups(pk);
+      } catch (authErr) {
+        setForbidden(isForbiddenError(authErr));
+        setError("Sign in as a customer to create shopping lists and track pickup orders.");
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Unable to load stores and products."));
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -66,14 +89,48 @@ export default function ShoppingListsPage() {
 
   return (
     <AppShell
-      title="Store Shopping Lists & Pickup Lifecycle"
-      subtitle="Create store-specific lists, submit for preparation, track status & pay directly at the shop (no in-app payments)"
+      title={activeTab === "orders" ? "My Pickup Orders" : "Shopping Lists & Pickups"}
+      subtitle="Build a store list, submit for pickup, and pay directly at the shop"
     >
+      <div className="flex gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Shopping and orders tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "lists"}
+          onClick={() => setActiveTab("lists")}
+          className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold ${
+            activeTab === "lists"
+              ? "bg-blue-600 text-white"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Shopping Lists ({lists.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "orders"}
+          onClick={() => setActiveTab("orders")}
+          className={`min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold ${
+            activeTab === "orders"
+              ? "bg-blue-600 text-white"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Pickup Orders ({pickups.length})
+        </button>
+      </div>
+
+      {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={load} />}
+
       {msg && (
-        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-medium">{msg}</div>
+        <div role="status" className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-sm font-medium">
+          {msg}
+        </div>
       )}
 
       {/* Create Shopping List */}
+      {activeTab === "lists" && (
       <form onSubmit={handleCreateList} className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
           <Plus className="w-4 h-4 text-blue-600" /> Create Store-Specific Shopping List
@@ -131,13 +188,23 @@ export default function ShoppingListsPage() {
           className="w-full text-xs border border-slate-200 rounded-lg px-3 py-1.5"
         />
       </form>
+      )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4">
         {/* Shopping Lists */}
+        {activeTab === "lists" && (
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <ClipboardList className="w-4 h-4 text-blue-600" /> Shopping Lists ({lists.length})
           </h3>
+          {loading ? (
+            <div className="h-24 rounded-lg bg-slate-100 animate-pulse" />
+          ) : lists.length === 0 ? (
+            <EmptyState
+              title="No shopping lists yet"
+              description="Create a list above to reserve items at a nearby store."
+            />
+          ) : null}
           {lists.map((sl) => (
             <div key={sl.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-2">
               <div className="flex items-center justify-between">
@@ -231,12 +298,22 @@ export default function ShoppingListsPage() {
             </div>
           ))}
         </div>
+        )}
 
         {/* Pickup Requests */}
+        {activeTab === "orders" && (
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <PackageCheck className="w-4 h-4 text-emerald-600" /> Pickup Requests ({pickups.length})
+            <PackageCheck className="w-4 h-4 text-emerald-600" /> Pickup Orders ({pickups.length})
           </h3>
+          {loading ? (
+            <div className="h-24 rounded-lg bg-slate-100 animate-pulse" />
+          ) : pickups.length === 0 ? (
+            <EmptyState
+              title="No pickup orders yet"
+              description="Submit a shopping list to a store to track your pickup order here."
+            />
+          ) : null}
           {pickups.map((pk) => (
             <div key={pk.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1.5">
               <div className="flex items-center justify-between">
@@ -300,6 +377,7 @@ export default function ShoppingListsPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
     </AppShell>
   );

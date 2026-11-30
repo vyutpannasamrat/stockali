@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Bell, CheckCircle2, MapPin, Shield, User } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { ErrorBanner } from "@/components/ui/FeedbackStates";
+import { LANGUAGE_OPTIONS, SupportedLang, useI18n } from "@/lib/i18n";
 import {
   deleteCustomerAccount,
   getCustomerNotifications,
@@ -14,6 +16,7 @@ import {
 } from "@/lib/api";
 
 export default function AccountPage() {
+  const { setLang } = useI18n();
   const [profile, setProfile] = useState<any>(null);
   const [notifs, setNotifs] = useState<any[]>([]);
   const [otpTarget, setOtpTarget] = useState("");
@@ -78,25 +81,33 @@ export default function AccountPage() {
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <User className="w-4 h-4 text-blue-600" /> Profile & Discovery Preferences
             </h3>
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-slate-500 font-semibold">Language</label>
+                <label htmlFor="pref-language" className="text-slate-600 font-semibold">Language</label>
                 <select
+                  id="pref-language"
                   value={profile.preferred_language}
-                  onChange={(e) => setProfile({ ...profile, preferred_language: e.target.value })}
-                  className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-1.5"
+                  onChange={(e) => {
+                    const nextLang = e.target.value as SupportedLang;
+                    setProfile({ ...profile, preferred_language: nextLang });
+                    setLang(nextLang);
+                  }}
+                  className="mt-1 w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
                 >
-                  <option value="en">English (en)</option>
-                  <option value="hi">Hindi (hi)</option>
-                  <option value="kn">Kannada (kn)</option>
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label} ({opt.nativeLabel})
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
-                <label className="text-slate-500 font-semibold">Search Radius (km)</label>
+                <label htmlFor="pref-radius" className="text-slate-600 font-semibold">Search Radius (2–25 km)</label>
                 <input
+                  id="pref-radius"
                   type="number"
-                  min={1}
-                  max={100}
+                  min={2}
+                  max={25}
                   value={profile.search_radius_km}
                   onChange={(e) => setProfile({ ...profile, search_radius_km: e.target.value })}
                   className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-1.5"

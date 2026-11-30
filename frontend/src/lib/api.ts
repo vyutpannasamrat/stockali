@@ -25,13 +25,29 @@ api.interceptors.response.use(
       error?.response?.status === 401 &&
       !String(error?.config?.url || "").includes("/auth/login")
     ) {
+      const hadToken = Boolean(localStorage.getItem("stockali_token"));
       localStorage.removeItem("stockali_token");
       localStorage.removeItem("stockali_username");
       localStorage.removeItem("stockali_role");
+      if (hadToken) {
+        window.dispatchEvent(new CustomEvent("stockali:session-expired"));
+      }
     }
     return Promise.reject(error);
   }
 );
+
+export function isForbiddenError(error: any): boolean {
+  const status = error?.response?.status;
+  return status === 401 || status === 403;
+}
+
+export function getApiErrorMessage(error: any, fallback = "Something went wrong. Please try again."): string {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (error?.message === "Network Error") return "Unable to reach the server. Please check your connection and try again.";
+  return fallback;
+}
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 export interface TokenResponse {
@@ -62,13 +78,22 @@ export async function getHealth() {
 }
 
 // ── Stores & Geospatial ───────────────────────────────────────────────────────
-export async function getStores(params?: { lat?: number; lon?: number; radius_km?: number }) {
+export interface StoreQueryParams {
+  lat?: number;
+  lon?: number;
+  radius_km?: number;
+  store_type?: string;
+  in_stock_only?: boolean;
+  limit?: number;
+}
+
+export async function getStores(params?: StoreQueryParams) {
   const res = await api.get("/api/v1/stores", { params });
   return res.data;
 }
 
-export async function getStoresGeoJSON() {
-  const res = await api.get("/api/v1/stores/geojson");
+export async function getStoresGeoJSON(params?: StoreQueryParams) {
+  const res = await api.get("/api/v1/stores/geojson", { params });
   return res.data;
 }
 

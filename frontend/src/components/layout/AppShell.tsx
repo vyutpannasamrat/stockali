@@ -7,42 +7,90 @@ import {
   Activity,
   BarChart3,
   Boxes,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Compass,
   Cpu,
   FlaskConical,
+  Globe,
+  Home,
   LayoutDashboard,
   LogIn,
   LogOut,
   MapPin,
   Menu,
   Network,
-  Package,
+  PackageCheck,
+  Settings,
   ShieldCheck,
   ShoppingBag,
-  Store,
+  SlidersHorizontal,
   TrendingUp,
   UserCheck,
   X,
 } from "lucide-react";
 import { SyntheticBadge } from "@/components/synthetic-badge";
+import { LANGUAGE_OPTIONS, SupportedLang, useI18n } from "@/lib/i18n";
 
-const NAV_ITEMS = [
-  { href: "/marketplace", label: "Marketplace", icon: ShoppingBag, group: "Customer" },
-  { href: "/map", label: "Nearby Stores", icon: MapPin, group: "Customer" },
-  { href: "/shopping-lists", label: "Shopping & Pickups", icon: ClipboardList, group: "Customer" },
-  { href: "/account", label: "Account & Alerts", icon: UserCheck, group: "Customer" },
-  { href: "/dashboard", label: "Retailer Dashboard", icon: LayoutDashboard, group: "Retailer" },
-  { href: "/retailer/operations", label: "Store Operations", icon: Store, group: "Retailer" },
-  { href: "/inventory", label: "Inventory", icon: Boxes, group: "Retailer" },
-  { href: "/products", label: "Products", icon: Package, group: "Retailer" },
-  { href: "/dashboard/command-center", label: "Command Center", icon: Cpu, group: "Intelligence" },
-  { href: "/signals", label: "Demand Signals", icon: Activity, group: "Intelligence" },
-  { href: "/forecasts", label: "Forecasting", icon: TrendingUp, group: "Intelligence" },
-  { href: "/replenishment", label: "Replenishment", icon: Compass, group: "Intelligence" },
-  { href: "/research", label: "F2 vs F0+ Research", icon: FlaskConical, group: "Intelligence" },
-  { href: "/dashboard/graph-explorer", label: "Graph Explorer", icon: Network, group: "Intelligence" },
-  { href: "/admin", label: "Admin & Quality", icon: ShieldCheck, group: "Admin" },
+export function useSimpleMode(): [boolean, (val: boolean) => void] {
+  const [simple, setSimpleState] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setSimpleState(localStorage.getItem("stockali_simple_mode") === "true");
+    const handler = () => {
+      setSimpleState(localStorage.getItem("stockali_simple_mode") === "true");
+    };
+    window.addEventListener("stockali:simple-mode-changed", handler);
+    return () => window.removeEventListener("stockali:simple-mode-changed", handler);
+  }, []);
+
+  function setSimple(val: boolean) {
+    setSimpleState(val);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("stockali_simple_mode", val ? "true" : "false");
+      window.dispatchEvent(new CustomEvent("stockali:simple-mode-changed"));
+    }
+  }
+
+  return [simple, setSimple];
+}
+
+interface NavItem {
+  href: string;
+  labelKey?: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const CUSTOMER_NAV: NavItem[] = [
+  { href: "/marketplace", labelKey: "nav.home", label: "Home", icon: Home },
+  { href: "/map", labelKey: "nav.explore", label: "Explore", icon: MapPin },
+  { href: "/shopping-lists", labelKey: "nav.shoppingList", label: "Shopping List", icon: ClipboardList },
+  { href: "/shopping-lists?tab=orders", labelKey: "nav.orders", label: "Orders", icon: PackageCheck },
+  { href: "/account", labelKey: "nav.profile", label: "Profile", icon: UserCheck },
+];
+
+const RETAILER_NAV: NavItem[] = [
+  { href: "/dashboard", labelKey: "nav.overview", label: "Overview", icon: LayoutDashboard },
+  { href: "/retailer/operations?tab=pickups", labelKey: "nav.orders", label: "Orders", icon: PackageCheck },
+  { href: "/inventory", labelKey: "nav.inventory", label: "Inventory", icon: Boxes },
+  { href: "/retailer/operations?tab=movements", labelKey: "nav.sales", label: "Sales", icon: ShoppingBag },
+  { href: "/replenishment", labelKey: "nav.restocking", label: "Restocking", icon: Compass },
+  { href: "/retailer/operations?tab=verification", labelKey: "nav.settings", label: "Settings", icon: Settings },
+];
+
+const INTELLIGENCE_NAV: NavItem[] = [
+  { href: "/forecasts", label: "Forecasting", icon: TrendingUp },
+  { href: "/signals", label: "Demand Signals", icon: Activity },
+  { href: "/research", label: "F2 vs F0+ Research", icon: FlaskConical },
+  { href: "/dashboard/command-center", label: "Command Center", icon: Cpu },
+  { href: "/dashboard/graph-explorer", label: "Graph Explorer", icon: Network },
+];
+
+const ADMIN_NAV: NavItem[] = [
+  { href: "/admin", labelKey: "nav.admin", label: "Admin & Quality", icon: ShieldCheck },
 ];
 
 export function AppShell({
@@ -56,8 +104,12 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { lang, setLang, t } = useI18n();
+  const [simpleMode, setSimpleMode] = useSimpleMode();
   const [user, setUser] = useState<{ username: string; role: string } | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
     const uname = localStorage.getItem("stockali_username");
@@ -65,6 +117,12 @@ export function AppShell({
     if (uname && role) {
       setUser({ username: uname, role });
     }
+    const onExpired = () => {
+      setUser(null);
+      setSessionExpired(true);
+    };
+    window.addEventListener("stockali:session-expired", onExpired);
+    return () => window.removeEventListener("stockali:session-expired", onExpired);
   }, []);
 
   function handleLogout() {
@@ -75,8 +133,34 @@ export function AppShell({
     router.push("/login");
   }
 
+  const effectiveRole = user?.role || "customer";
+  const isCustomerView = effectiveRole === "customer";
+  const isRetailerView = effectiveRole === "retailer";
+  const isAdminView = effectiveRole === "admin";
+
+  const primaryItems = isAdminView
+    ? ADMIN_NAV
+    : isRetailerView
+    ? RETAILER_NAV
+    : CUSTOMER_NAV;
+
+  function isNavActive(href: string) {
+    const baseHref = href.split("?")[0];
+    if (href.includes("?tab=orders")) {
+      return pathname === "/shopping-lists" && typeof window !== "undefined" && window.location.search.includes("tab=orders");
+    }
+    return pathname === baseHref || (baseHref !== "/" && pathname.startsWith(baseHref + "/"));
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className={`min-h-screen bg-slate-50 flex ${simpleMode && isRetailerView ? "text-base" : ""}`}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-sm focus:font-semibold"
+      >
+        Skip to main content
+      </a>
+
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
@@ -94,57 +178,113 @@ export function AppShell({
         }`}
       >
         <div className="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
+          <Link href="/" className="flex items-center gap-2.5 min-h-[44px]">
             <BarChart3 className="w-6 h-6 text-blue-400" />
             <div>
               <div className="font-bold tracking-tight text-white">STOCKALI</div>
-              <div className="text-[11px] text-slate-400">Demand-Aware Retail</div>
+              <div className="text-xs text-slate-400">{t("app.tagline")}</div>
             </div>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="Close navigation menu"
-            className="md:hidden p-1.5 rounded text-slate-300 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-slate-300 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {primaryItems.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href || pathname.startsWith(item.href + "/");
+            const active = isNavActive(item.href);
+            const displayLabel = item.labelKey ? t(item.labelKey, item.label) : item.label;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm transition-colors ${
                   active
                     ? "bg-blue-600 text-white font-medium"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    : "text-slate-200 hover:bg-slate-800 hover:text-white"
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span>{displayLabel}</span>
               </Link>
             );
           })}
+
+          {(isRetailerView || isAdminView) && (
+            <div className="pt-3 mt-3 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced(!showAdvanced)}
+                aria-expanded={showAdvanced}
+                className="w-full flex items-center justify-between px-3 py-2.5 min-h-[44px] rounded-lg text-xs font-semibold uppercase tracking-wider text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              >
+                <span>{t("nav.advancedAnalytics", "Advanced Analytics")}</span>
+                {showAdvanced ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              </button>
+              {showAdvanced && (
+                <div className="mt-1 space-y-1">
+                  {INTELLIGENCE_NAV.map((item) => {
+                    const Icon = item.icon;
+                    const active = pathname === item.href;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        className={`flex items-center gap-3 px-3 py-2 min-h-[44px] rounded-lg text-sm transition-colors ${
+                          active
+                            ? "bg-blue-600 text-white font-medium"
+                            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                  {isAdminView &&
+                    RETAILER_NAV.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          className="flex items-center gap-3 px-3 py-2 min-h-[44px] rounded-lg text-sm text-slate-300 hover:bg-slate-800 hover:text-white"
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>Retailer: {item.label}</span>
+                        </Link>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         <div className="p-4 border-t border-slate-800 space-y-3">
           {user ? (
             <div className="flex items-center justify-between text-xs">
               <div>
-                <div className="font-medium text-white">{user.username}</div>
-                <div className="text-slate-400 uppercase tracking-wider text-[10px]">
+                <div className="font-medium text-white text-sm">{user.username}</div>
+                <div className="text-slate-400 uppercase tracking-wider text-[11px]">
                   {user.role}
                 </div>
               </div>
               <button
+                type="button"
                 onClick={handleLogout}
-                className="p-1.5 rounded hover:bg-slate-800 text-slate-300"
-                title="Sign out"
+                aria-label={t("auth.signOut")}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-slate-800 text-slate-300"
+                title={t("auth.signOut")}
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -152,10 +292,10 @@ export function AppShell({
           ) : (
             <Link
               href="/login"
-              className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+              className="flex items-center justify-center gap-2 w-full min-h-[44px] py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium"
             >
-              <LogIn className="w-3.5 h-3.5" />
-              Sign In
+              <LogIn className="w-4 h-4" />
+              {t("auth.signIn")}
             </Link>
           )}
         </div>
@@ -163,26 +303,113 @@ export function AppShell({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{title}</h1>
-              {subtitle && <p className="text-xs sm:text-sm text-slate-500">{subtitle}</p>}
+              {subtitle && <p className="text-xs sm:text-sm text-slate-600">{subtitle}</p>}
             </div>
           </div>
-          <SyntheticBadge />
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isRetailerView && (
+              <button
+                type="button"
+                onClick={() => setSimpleMode(!simpleMode)}
+                aria-pressed={simpleMode}
+                className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors ${
+                  simpleMode
+                    ? "bg-blue-600 border-blue-600 text-white"
+                    : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>{t("ui.simpleMode")}</span>
+              </button>
+            )}
+
+            <label className="sr-only" htmlFor="app-language-select">
+              Select language
+            </label>
+            <div className="inline-flex items-center gap-1.5 border border-slate-300 rounded-lg px-2.5 bg-white min-h-[44px]">
+              <Globe className="w-4 h-4 text-slate-500 shrink-0" />
+              <select
+                id="app-language-select"
+                aria-label="Select language"
+                value={lang}
+                onChange={(e) => setLang(e.target.value as SupportedLang)}
+                className="bg-transparent text-xs sm:text-sm font-medium text-slate-700 focus:outline-none py-1.5"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.nativeLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <SyntheticBadge />
+          </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-7xl w-full mx-auto">{children}</main>
+        {sessionExpired && (
+          <div
+            role="alert"
+            className="mx-4 sm:mx-6 mt-4 p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span className="text-sm font-medium">{t("auth.sessionExpired")}</span>
+            <Link
+              href="/login"
+              className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold"
+            >
+              {t("auth.signIn")}
+            </Link>
+          </div>
+        )}
+
+        <main
+          id="main-content"
+          className={`flex-1 p-4 sm:p-6 space-y-6 max-w-7xl w-full mx-auto ${
+            isCustomerView ? "pb-24 md:pb-6" : ""
+          }`}
+        >
+          {children}
+        </main>
       </div>
+
+      {/* Mobile-first bottom navigation bar for Customers */}
+      {isCustomerView && (
+        <nav
+          aria-label="Customer bottom navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 grid grid-cols-5"
+        >
+          {CUSTOMER_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = isNavActive(item.href);
+            const displayLabel = item.labelKey ? t(item.labelKey, item.label) : item.label;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-col items-center justify-center py-2 min-h-[56px] text-[11px] font-medium ${
+                  active ? "text-blue-600" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="w-5 h-5 mb-0.5" />
+                <span className="truncate max-w-full px-1">{displayLabel}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }
