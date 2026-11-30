@@ -186,6 +186,21 @@ async def compare_product_prices(
             if not sp.is_active
             else ("out_of_stock" if sp.current_stock == 0 else ("low_stock" if sp.current_stock <= sp.reorder_point else "in_stock"))
         )
+        # Normalize unit price per 100g/100ml or per 1pc when pack_size/unit_measure is parseable
+        import re as _re
+        unit_price_norm = None
+        unit_label = None
+        raw_pack = f"{prod.pack_size or ''} {prod.unit_measure or ''}".lower()
+        m_g = _re.search(r"(\d+(?:\.\d+)?)\s*(kg|g|l|ml)\b", raw_pack)
+        if m_g:
+            qty_val = float(m_g.group(1))
+            unit = m_g.group(2)
+            if unit in ("kg", "l"):
+                qty_val *= 1000.0
+                unit = "g" if unit == "kg" else "ml"
+            if qty_val > 0:
+                unit_price_norm = round((eff_price / qty_val) * 100.0, 2)
+                unit_label = f"per 100{unit}"
         items.append(
             {
                 "store_id": str(store.id),
@@ -195,6 +210,8 @@ async def compare_product_prices(
                 "listed_price": base_price,
                 "discount_pct": disc_pct,
                 "effective_price": eff_price,
+                "unit_price_normalized": unit_price_norm,
+                "unit_price_label": unit_label,
                 "pack_size": prod.pack_size or "Standard",
                 "unit_measure": prod.unit_measure or "1pc",
                 "current_stock": sp.current_stock,

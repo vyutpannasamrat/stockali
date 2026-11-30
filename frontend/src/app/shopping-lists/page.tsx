@@ -6,11 +6,13 @@ import { AppShell } from "@/components/layout/AppShell";
 import {
   cancelCustomerPickup,
   createShoppingList,
+  deleteShoppingList,
   getCustomerPickups,
   getProducts,
   getShoppingLists,
   getStores,
   removeShoppingListItem,
+  respondToSubstitution,
   submitShoppingList,
   updateShoppingList,
 } from "@/lib/api";
@@ -202,16 +204,29 @@ export default function ShoppingListsPage() {
                 </div>
               </div>
               {sl.status === "draft" && (
-                <button
-                  onClick={async () => {
-                    await submitShoppingList(sl.id);
-                    setMsg("Submitted shopping list to store for pickup confirmation!");
-                    await load();
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-blue-600 text-white font-semibold"
-                >
-                  <Send className="w-3 h-3" /> Submit to Store
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      await submitShoppingList(sl.id);
+                      setMsg("Submitted shopping list to store for pickup confirmation!");
+                      await load();
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-blue-600 text-white font-semibold"
+                  >
+                    <Send className="w-3 h-3" /> Submit to Store
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteShoppingList(sl.id);
+                      setMsg("Deleted draft shopping list.");
+                      await load();
+                    }}
+                    className="px-2.5 py-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
+                  >
+                    Delete Draft
+                  </button>
+                </div>
               )}
             </div>
           ))}
@@ -230,9 +245,45 @@ export default function ShoppingListsPage() {
                   {pk.status}
                 </span>
               </div>
-              <div className="text-slate-500">{pk.store_address}</div>
+              <div className="text-slate-500">
+                {pk.store_address} {pk.opening_hours ? `· Hours: ${pk.opening_hours}` : ""}
+              </div>
               <div className="text-slate-700">
                 Est. Total: <b>₹{pk.estimated_total}</b> · Payment: <b>Pay at Store</b> (No in-app payment)
+              </div>
+              <div className="space-y-1 pt-1">
+                {(pk.items || []).map((it: any) => (
+                  <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 px-2 py-1 rounded">
+                    <span>
+                      {it.product_name} — Req: <b>{it.requested_qty}</b> · Conf: <b>{it.confirmed_qty}</b> ({it.item_status})
+                      {it.proposed_substitution ? ` · Sub: ${it.proposed_substitution}` : ""}
+                    </span>
+                    {it.item_status === "substitution_proposed" && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await respondToSubstitution(pk.id, it.id, true);
+                            await load();
+                          }}
+                          className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold"
+                        >
+                          Accept Sub
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await respondToSubstitution(pk.id, it.id, false);
+                            await load();
+                          }}
+                          className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold"
+                        >
+                          Reject Sub
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
               {pk.shopkeeper_notes && <div className="text-slate-600 italic">Note: {pk.shopkeeper_notes}</div>}
               {!["collected", "cancelled", "expired"].includes(pk.status) && (

@@ -207,3 +207,53 @@ async def test_phase2_phase3_draft_edit_sub_cancel_restock_notify_and_catalog():
             headers=r_hdr,
         )
         assert tog.status_code == 200 and tog.json()["is_active"] is True
+
+
+@pytest.mark.asyncio
+async def test_phase2_b2c_complete_workflows():
+    import uuid
+    from sqlalchemy import delete
+    from app.core.database import AsyncSessionLocal
+    from app.models import User
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Normalized unit price + region-filtered trends + opening_hours in pickups
+        prods = (await client.get("/api/v1/products", params={"limit": 3})).json()
+        pid = prods[0]["id"]
+        cmp_r = await client.get("/api/v1/products/compare", params={"product_id": pid})
+        assert cmp_r.status_code == 200
+        assert "unit_price_normalized" in cmp_r.json()["items"][0]
+
+        tr_r = await client.get("/api/v1/customer/trends", params={"days": 30, "region": "East"})
+        assert tr_r.status_code == 200 and tr_r.json()["region"] == "East"
+
+        # 2. Alternate names search (B2C-B-05)
+        alt_r = await client.get("/api/v1/products", params={"q": "A2"})
+        assert alt_r.status_code == 200
+
+        # 3. Draft delete + mark-all-read + temp account anonymization
+        tmp_user = f"b2c_tmp_{uuid.uuid4().hex[:8]}"
+        await client.post("/api/v1/auth/register", json={"username": tmp_user, "password": "StrongPassword123!", "role": "customer"})
+        u_login = await client.post("/api/v1/auth/login", data={"username": tmp_user, "password": "StrongPassword123!"})
+        u_hdr = {"Authorization": f"Bearer {u_login.json()['access_token']}"}
+
+        sid = cmp_r.json()["items"][0]["store_id"]
+        sl = await client.post(
+            "/api/v1/customer/shopping-lists",
+            json={"store_id": sid, "title": "To Delete", "items": [{"product_id": pid, "quantity": 1}]},
+            headers=u_hdr,
+        )
+        assert sl.status_code == 201
+        del_r = await client.delete(f"/api/v1/customer/shopping-lists/{sl.json()['id']}", headers=u_hdr)
+        assert del_r.status_code == 200
+
+        read_all = await client.post("/api/v1/customer/notifications/read-all", headers=u_hdr)
+        assert read_all.status_code == 200
+
+        anon = await client.delete("/api/v1/customer/account", headers=u_hdr)
+        assert anon.status_code == 200 and anon.json()["status"] == "anonymized"
+
+        # Cleanup temp user
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(User).where(User.username == tmp_user))
+            await db.commit()

@@ -462,3 +462,26 @@ export async function getPriceHistory(storeId: string, productId: string) {
   const res = await api.get(`/api/v1/retailer/prices/${storeId}/${productId}/history`);
   return res.data;
 }
+
+export async function deleteShoppingList(listId: string) {
+  const res = await api.delete(`/api/v1/customer/shopping-lists/${listId}`);
+  return res.data;
+}
+
+export async function respondToSubstitution(pickupId: string, itemId: string, accept: boolean) {
+  const res = await api.post(`/api/v1/customer/pickups/${pickupId}/substitution-response`, {
+    item_id: itemId,
+    accept,
+  });
+  return res.data;
+}
+
+export async function markAllNotificationsRead() {
+  const res = await api.post("/api/v1/customer/notifications/read-all");
+  return res.data;
+}
+
+export async function deleteCustomerAccount() {
+  const res = await api.delete("/api/v1/customer/account");
+  return res.data;
+}

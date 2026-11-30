@@ -242,30 +242,36 @@ async def get_public_store_profile(store_id: uuid.UUID, db: AsyncSession = Depen
 
 
 @router.get("/trends")
-async def get_local_trends(days: int = Query(default=30, ge=1, le=90), db: AsyncSession = Depends(get_db)):
+async def get_local_trends(
+    days: int = Query(default=30, ge=1, le=90),
+    region: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
     since = datetime.now(timezone.utc).date() - timedelta(days=days)
+    search_stmt = (
+        select(Product.id, Product.name, Product.category, func.count(CustomerEvent.id).label("cnt"))
+        .join(CustomerEvent, CustomerEvent.product_id == Product.id)
+        .join(Store, CustomerEvent.store_id == Store.id)
+        .where(CustomerEvent.event_date >= since, CustomerEvent.event_type.in_(["search", "view"]))
+    )
+    oos_stmt = (
+        select(Product.id, Product.name, Product.category, func.count(CustomerEvent.id).label("cnt"))
+        .join(CustomerEvent, CustomerEvent.product_id == Product.id)
+        .join(Store, CustomerEvent.store_id == Store.id)
+        .where(CustomerEvent.event_date >= since, CustomerEvent.event_type == "oos_search")
+    )
+    if region:
+        search_stmt = search_stmt.where(Store.region == region)
+        oos_stmt = oos_stmt.where(Store.region == region)
     top_searched = (
-        await db.execute(
-            select(Product.id, Product.name, Product.category, func.count(CustomerEvent.id).label("cnt"))
-            .join(CustomerEvent, CustomerEvent.product_id == Product.id)
-            .where(CustomerEvent.event_date >= since, CustomerEvent.event_type.in_(["search", "view"]))
-            .group_by(Product.id, Product.name, Product.category)
-            .order_by(desc("cnt"))
-            .limit(8)
-        )
+        await db.execute(search_stmt.group_by(Product.id, Product.name, Product.category).order_by(desc("cnt")).limit(8))
     ).all()
     top_oos = (
-        await db.execute(
-            select(Product.id, Product.name, Product.category, func.count(CustomerEvent.id).label("cnt"))
-            .join(CustomerEvent, CustomerEvent.product_id == Product.id)
-            .where(CustomerEvent.event_date >= since, CustomerEvent.event_type == "oos_search")
-            .group_by(Product.id, Product.name, Product.category)
-            .order_by(desc("cnt"))
-            .limit(6)
-        )
+        await db.execute(oos_stmt.group_by(Product.id, Product.name, Product.category).order_by(desc("cnt")).limit(6))
     ).all()
     return {
         "period_days": days,
+        "region": region or "all",
         "last_updated_utc": datetime.now(timezone.utc).isoformat(),
         "trending_products": [
             {"product_id": str(r[0]), "name": r[1], "category": r[2], "signal_count": int(r[3])}
@@ -434,6 +440,24 @@ async def remove_shopping_list_item(
     return {"deleted": str(item_id)}
 
 
+@router.delete("/shopping-lists/{list_id}")
+async def delete_draft_shopping_list(
+    list_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sl = (
+        await db.execute(select(ShoppingList).where(ShoppingList.id == list_id, ShoppingList.user_id == current_user.id))
+    ).scalar_one_or_none()
+    if not sl:
+        raise HTTPException(status_code=404, detail="Shopping list not found")
+    if sl.status != "draft":
+        raise HTTPException(status_code=400, detail="Only draft shopping lists can be deleted")
+    await db.delete(sl)
+    await db.commit()
+    return {"deleted": str(list_id)}
+
+
 @router.post("/shopping-lists", status_code=status.HTTP_201_CREATED)
 async def create_shopping_list(
     body: ShoppingListCreate,
@@ -584,14 +608,15 @@ async def get_my_pickups(
 ):
     reqs = (
         await db.execute(
-            select(PickupRequest, Store)
+            select(PickupRequest, Store, StoreVerification)
             .join(Store, PickupRequest.store_id == Store.id)
+            .outerjoin(StoreVerification, StoreVerification.store_id == Store.id)
             .where(PickupRequest.user_id == current_user.id)
             .order_by(PickupRequest.created_at.desc())
         )
     ).all()
     out = []
-    for pr, st in reqs:
+    for pr, st, sv in reqs:
         items = (
             await db.execute(
                 select(PickupRequestItem, Product)
@@ -605,6 +630,8 @@ async def get_my_pickups(
                 "store_id": str(st.id),
                 "store_name": st.name,
                 "store_address": st.address,
+                "opening_hours": sv.opening_hours if sv else "08:00 - 22:00",
+                "pickup_policies": sv.pickup_policies if sv else "Pay at store on collection.",
                 "status": pr.status,
                 "estimated_total": float(pr.estimated_total),
                 "shopkeeper_notes": pr.shopkeeper_notes,
@@ -742,6 +769,26 @@ async def mark_notification_read(
     n.is_read = True
     await db.commit()
     return {"id": str(n.id), "is_read": True}
+
+
+@router.post("/notifications/read-all")
+async def mark_all_notifications_read(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(Notification).where(
+                Notification.is_read.is_(False),
+                (Notification.user_id == current_user.id)
+                | ((Notification.user_id.is_(None)) & (Notification.target_role == "customer")),
+            )
+        )
+    ).scalars().all()
+    for n in rows:
+        n.is_read = True
+    await db.commit()
+    return {"marked_read": len(rows)}
 
 
 @router.delete("/account")

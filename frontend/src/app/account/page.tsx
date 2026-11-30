@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import { Bell, CheckCircle2, MapPin, Shield, User } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import {
+  deleteCustomerAccount,
   getCustomerNotifications,
   getCustomerProfile,
+  markAllNotificationsRead,
   markNotificationRead,
   updateCustomerProfile,
   verifyCustomerContact,
@@ -171,8 +173,8 @@ export default function AccountPage() {
               </div>
             </div>
 
-            {/* Saved Locations */}
-            <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+            {/* Saved Locations & Account Privacy */}
+            <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
               <div className="font-semibold text-slate-700 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-rose-600" /> Saved Locations
               </div>
@@ -182,14 +184,44 @@ export default function AccountPage() {
                   <span className="text-slate-500">{loc.address}</span>
                 </div>
               ))}
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (window.confirm("Anonymize personal contact & location data and remove draft lists?")) {
+                      await deleteCustomerAccount();
+                      setStatusMsg("Personal PII anonymized and draft lists cleared.");
+                      await load();
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
+                >
+                  Anonymize & Clear Personal Data
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Notification Centre */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Bell className="w-4 h-4 text-amber-600" /> In-App Notification Centre ({notifs.length})
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Bell className="w-4 h-4 text-amber-600" /> In-App Notification Centre (
+                {notifs.filter((n) => !n.is_read).length} unread / {notifs.length})
+              </h3>
+              {notifs.some((n) => !n.is_read) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await markAllNotificationsRead();
+                    await load();
+                  }}
+                  className="text-xs text-blue-600 hover:underline font-semibold"
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
             <div className="space-y-2 max-h-[460px] overflow-y-auto">
               {notifs.map((n) => (
                 <div
