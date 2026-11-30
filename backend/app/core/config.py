@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     # App
     environment: str = "development"
     cors_origins: str = "http://localhost:3000"
+    log_level: str = "INFO"
     data_is_synthetic: bool = True
     random_seed: int = 42
 

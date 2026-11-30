@@ -13,11 +13,14 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.api.v1 import router as api_v1_router
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
 logger = logging.getLogger(__name__)
 
 
+from app.core.security import _require_signing_key
 from app.streaming.scheduler import start_background_scheduler, stop_background_scheduler
+
+_IS_PRODUCTION = settings.environment.lower() == "production"
 
 
 @asynccontextmanager
@@ -25,6 +28,12 @@ async def lifespan(app: FastAPI):
     logger.info("STOCKALI backend starting up...")
     logger.info(f"Environment: {settings.environment}")
     logger.info(f"Synthetic data mode: {settings.data_is_synthetic}")
+    if _IS_PRODUCTION:
+        _require_signing_key()
+        if "sqlite" in settings.database_url.lower():
+            raise RuntimeError("SQLite is not permitted in production; PostgreSQL/PostGIS is required.")
+        if any(o == "*" for o in settings.cors_origins_list):
+            raise RuntimeError("Wildcard CORS origin '*' is not permitted in production.")
     start_background_scheduler()
     yield
     await stop_background_scheduler()
@@ -40,8 +49,8 @@ app = FastAPI(
     ),
     version="0.1.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if _IS_PRODUCTION else "/docs",
+    redoc_url=None if _IS_PRODUCTION else "/redoc",
 )
 
 app.add_middleware(
@@ -61,7 +70,12 @@ _RATE_MAX_REQUESTS = 100
 async def sliding_window_rate_limit(request: Request, call_next):
     path = request.url.path
     if path.startswith("/api/v1/auth/") or path == "/api/v1/signals/events":
-        client_ip = request.client.host if request.client else "unknown"
+        forwarded_for = request.headers.get("x-forwarded-for", "")
+        client_ip = (
+            forwarded_for.split(",")[0].strip()
+            if forwarded_for
+            else (request.client.host if request.client else "unknown")
+        )
         bucket_key = f"{client_ip}:{path}"
         now = time.monotonic()
         dq = _RATE_BUCKETS[bucket_key]
@@ -70,7 +84,13 @@ async def sliding_window_rate_limit(request: Request, call_next):
         if len(dq) >= _RATE_MAX_REQUESTS:
             return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Try again shortly."})
         dq.append(now)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if _IS_PRODUCTION:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 app.include_router(api_v1_router, prefix="/api/v1")
 
