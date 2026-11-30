@@ -83,11 +83,11 @@ const RETAILER_NAV: NavItem[] = [
 ];
 
 const INTELLIGENCE_NAV: NavItem[] = [
-  { href: "/forecasts", label: "Forecasting", icon: TrendingUp },
-  { href: "/signals", label: "Demand Signals", icon: Activity },
-  { href: "/research", label: "F2 vs F0+ Research", icon: FlaskConical },
-  { href: "/dashboard/command-center", label: "Command Center", icon: Cpu },
-  { href: "/dashboard/graph-explorer", label: "Graph Explorer", icon: Network },
+  { href: "/forecasts", labelKey: "nav.forecasting", label: "Forecasting", icon: TrendingUp },
+  { href: "/signals", labelKey: "nav.demandSignals", label: "Demand Signals", icon: Activity },
+  { href: "/research", labelKey: "nav.research", label: "F2 vs F0+ Research", icon: FlaskConical },
+  { href: "/dashboard/command-center", labelKey: "nav.commandCenter", label: "Command Center", icon: Cpu },
+  { href: "/dashboard/graph-explorer", labelKey: "nav.graphExplorer", label: "Graph Explorer", icon: Network },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -168,7 +168,7 @@ export function AppShell({
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-sm focus:font-semibold"
       >
-        Skip to main content
+        {t("app.skipToMain")}
       </a>
 
       {/* Mobile overlay */}
@@ -259,7 +259,7 @@ export function AppShell({
                         }`}
                       >
                         <Icon className="w-4 h-4 shrink-0" />
-                        <span>{item.label}</span>
+                        <span>{item.labelKey ? t(item.labelKey, item.label) : item.label}</span>
                       </Link>
                     );
                   })}
@@ -344,7 +344,7 @@ export function AppShell({
                 </h1>
                 {isIntelligence && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    Intelligence Mode
+                    {t("app.intelligenceMode")}
                   </span>
                 )}
               </div>
@@ -362,7 +362,7 @@ export function AppShell({
                 href={isAdminView ? "/admin" : isRetailerView ? "/dashboard" : "/marketplace"}
                 className="min-h-[44px] inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-200"
               >
-                Operational View
+                {t("app.operationalView")}
               </Link>
             )}
             {isRetailerView && !isIntelligence && (

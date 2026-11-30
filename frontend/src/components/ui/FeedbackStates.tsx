@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { AlertCircle, Lock, RefreshCw } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 
 export function ErrorBanner({
   message,
@@ -15,6 +16,7 @@ export function ErrorBanner({
   isForbidden?: boolean;
   dark?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -38,7 +40,7 @@ export function ErrorBanner({
           <p className="font-medium">{message}</p>
           {isForbidden && (
             <p className={`text-xs mt-1 ${dark ? "text-amber-300/80" : "text-amber-800"}`}>
-              Please sign in with an authorized account to access this section.
+              {t("auth.permissionHint")}
             </p>
           )}
         </div>
@@ -49,7 +51,7 @@ export function ErrorBanner({
             href="/login"
             className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-medium"
           >
-            Sign In
+            {t("auth.signIn")}
           </Link>
         )}
         {onRetry && (
@@ -63,7 +65,7 @@ export function ErrorBanner({
             }`}
           >
             <RefreshCw className="w-4 h-4" />
-            Try Again
+            {t("ui.retry")}
           </button>
         )}
       </div>

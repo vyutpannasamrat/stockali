@@ -14,10 +14,12 @@ import {
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
 import { compareModels, getApiErrorMessage, getFeatureImportance } from "@/lib/api";
 
 export default function ResearchPage() {
+  const { t } = useI18n();
   const [data, setData] = useState<any>(null);
   const [featImp, setFeatImp] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,8 +62,8 @@ export default function ResearchPage() {
 
   return (
     <AppShell
-      title="Research Evaluation: F2 vs F0+"
-      subtitle="Rolling-origin cross-validation (7-day horizon, 4 folds) across signal tiers F0 through F3"
+      title={t("intel.researchTitle")}
+      subtitle={t("intel.researchSubtitle")}
     >
       <ResearchDisclaimer dark />
 

@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
 import { getReplenishment, getStores } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 export default function ReplenishmentPage() {
+  const { t } = useI18n();
   const [stores, setStores] = useState<any[]>([]);
   const [storeId, setStoreId] = useState("");
   const [onlyReorder, setOnlyReorder] = useState(true);
@@ -32,8 +34,8 @@ export default function ReplenishmentPage() {
 
   return (
     <AppShell
-      title="Replenishment Recommendations"
-      subtitle="Q = max(0, forecast demand over lead time + 95% safety stock − current stock − pending orders)"
+      title={t("replenishment.title")}
+      subtitle={t("replenishment.subtitle")}
     >
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-4 items-center justify-between">
         <select

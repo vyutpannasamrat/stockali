@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ConfirmDialog, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import {
   getAdminAuditLogs,
   getAdminOverview,
@@ -24,6 +25,7 @@ import {
 type AdminTab = "overview" | "verification" | "governance" | "support" | "audit";
 
 export default function AdminPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useState<AdminTab>("overview");
   const [overview, setOverview] = useState<any>(null);
   const [health, setHealth] = useState<any>(null);
@@ -79,8 +81,8 @@ export default function AdminPage() {
 
   return (
     <AppShell
-      title="Administrator & Governance Control Centre"
-      subtitle="Store verification, suspension, catalogue governance, stale inventory, support & immutable audit logs"
+      title={t("admin.title")}
+      subtitle={t("admin.subtitle")}
     >
       {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={loadAll} />}
       {confirmState && (
@@ -106,11 +108,11 @@ export default function AdminPage() {
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
           {(
             [
-              ["overview", "Overview"],
-              ["verification", `Verifications (${verifications.length})`],
-              ["governance", `Governance & DQ (${staleItems.length} stale)`],
-              ["support", `Support (${supportReqs.length})`],
-              ["audit", `Audit Logs (${auditLogs.length})`],
+              ["overview", t("admin.tabOverview")],
+              ["verification", `${t("admin.tabVerification")} (${verifications.length})`],
+              ["governance", `${t("admin.tabGovernance")} (${staleItems.length})`],
+              ["support", `${t("admin.tabSupport")} (${supportReqs.length})`],
+              ["audit", `${t("admin.tabAudit")} (${auditLogs.length})`],
             ] as const
           ).map(([k, label]) => (
             <button

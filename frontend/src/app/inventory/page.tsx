@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import { Save, ShoppingCart } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { getInventory, getStores, recordSale, updateInventory } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 export default function InventoryPage() {
+  const { t } = useI18n();
   const [stores, setStores] = useState<any[]>([]);
   const [storeId, setStoreId] = useState("");
   const [items, setItems] = useState<any[]>([]);
@@ -83,8 +85,8 @@ export default function InventoryPage() {
 
   return (
     <AppShell
-      title="Inventory Management"
-      subtitle="Monitor store stock levels, update counts, and record point-of-sale transactions"
+      title={t("inventory.title")}
+      subtitle={t("inventory.subtitle")}
     >
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center">
         <select

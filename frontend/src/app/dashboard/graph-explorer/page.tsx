@@ -12,6 +12,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useI18n } from "@/lib/i18n";
 import { INTEL_SURFACE } from "@/lib/theme";
 import {
   getGraphCommunities,
@@ -40,6 +41,7 @@ function communityColor(cid: number | undefined): string {
 }
 
 export default function GraphExplorerPage() {
+  const { t } = useI18n();
   const [graphType, setGraphType] = useState<GraphType>("store-product");
   const [summary, setSummary] = useState<any>(null);
   const [communities, setCommunities] = useState<any[]>([]);
@@ -273,8 +275,8 @@ export default function GraphExplorerPage() {
 
   return (
     <AppShell
-      title="GraphX Intelligence Explorer"
-      subtitle="Apache Spark 4.3.0 GraphX (Scala 2.13) networks persisted as Parquet in MinIO"
+      title={t("intel.graphTitle")}
+      subtitle={t("intel.graphSubtitle")}
     >
       {/* Graph Selector Tabs */}
       <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap items-center justify-between gap-3`}>

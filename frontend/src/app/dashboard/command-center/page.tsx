@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, AlertTriangle, Cpu, Database, FlaskConical, Network } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useI18n } from "@/lib/i18n";
 import { INTEL_SURFACE } from "@/lib/theme";
 import {
   getAbcXyz,
@@ -34,6 +35,7 @@ const MODULES = [
 ];
 
 export default function CommandCenterPage() {
+  const { t } = useI18n();
   const [abc, setAbc] = useState<any>(null);
   const [health, setHealth] = useState<any>(null);
   const [anomalies, setAnomalies] = useState<any>(null);
@@ -81,8 +83,8 @@ export default function CommandCenterPage() {
 
   return (
     <AppShell
-      title="V3 Intelligence Command Center"
-      subtitle="Unified Data Science (ABC-XYZ, Lost Demand, Anomalies), Big Data Observatory (Kafka/MinIO/Spark/GraphX) & Decision Intelligence"
+      title={t("intel.commandTitle")}
+      subtitle={t("intel.commandSubtitle")}
     >
       {err && (
         <div className="p-4 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-sm">

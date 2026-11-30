@@ -16,6 +16,7 @@ import {
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
 import {
   generateForecasts,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/api";
 
 export default function ForecastsPage() {
+  const { t } = useI18n();
   const [stores, setStores] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [storeId, setStoreId] = useState("");
@@ -133,8 +135,8 @@ export default function ForecastsPage() {
 
   return (
     <AppShell
-      title="7-Day Demand Forecasting"
-      subtitle="Observed sales (historical) vs estimated demand (7-day horizon) per signal tier"
+      title={t("intel.forecastsTitle")}
+      subtitle={t("intel.forecastsSubtitle")}
     >
       <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap gap-3 items-center justify-between`}>
         <div className="flex flex-wrap gap-2.5">
@@ -194,7 +196,7 @@ export default function ForecastsPage() {
           className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold disabled:opacity-50"
         >
           <Play className="w-4 h-4" />
-          {running ? "Training Models..." : "Re-run ML Pipeline"}
+          {running ? t("intel.trainingModels") : t("intel.rerunMl")}
         </button>
       </div>
 

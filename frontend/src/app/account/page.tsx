@@ -16,7 +16,7 @@ import {
 } from "@/lib/api";
 
 export default function AccountPage() {
-  const { setLang } = useI18n();
+  const { setLang, t } = useI18n();
   const [profile, setProfile] = useState<any>(null);
   const [notifs, setNotifs] = useState<any[]>([]);
   const [otpTarget, setOtpTarget] = useState("");
@@ -62,8 +62,8 @@ export default function AccountPage() {
 
   return (
     <AppShell
-      title="Customer Account & Notification Centre"
-      subtitle="Profile, demo contact verification, saved locations, radius, privacy & alerts"
+      title={t("account.title")}
+      subtitle={t("account.subtitle")}
     >
       {error && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">{error}</div>

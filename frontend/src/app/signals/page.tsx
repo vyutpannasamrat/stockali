@@ -14,10 +14,12 @@ import {
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
 import { getApiErrorMessage, getRestockRequests, getSignalsSummary, isForbiddenError } from "@/lib/api";
 
 export default function SignalsPage() {
+  const { t } = useI18n();
   const [summary, setSummary] = useState<any>(null);
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,8 +49,8 @@ export default function SignalsPage() {
 
   return (
     <AppShell
-      title="Customer Demand Signals"
-      subtitle="Deduplicated, bot-filtered customer activity (F1, F2, F3) — estimated signals, not observed sales"
+      title={t("intel.signalsTitle")}
+      subtitle={t("intel.signalsSubtitle")}
     >
       {error && <ErrorBanner dark message={error} isForbidden={forbidden} onRetry={load} />}
       {loading ? (

@@ -54,8 +54,8 @@ export default function MarketplacePage() {
 
   return (
     <AppShell
-      title="Local Marketplace"
-      subtitle="Search everyday products, compare nearby store prices, and reserve for pickup"
+      title={t("customer.marketplaceTitle")}
+      subtitle={t("customer.marketplaceSubtitle")}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Link
@@ -110,7 +110,7 @@ export default function MarketplacePage() {
           }}
           className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
         >
-          <option value="">All Categories</option>
+          <option value="">{t("ui.allCategories")}</option>
           {categories.map((c) => (
             <option key={c} value={c}>
               {c}
@@ -137,8 +137,8 @@ export default function MarketplacePage() {
         </div>
       ) : products.length === 0 ? (
         <EmptyState
-          title="No products found"
-          description="Try a different search word or select All Categories."
+          title={t("customer.noProducts")}
+          description={t("customer.noProductsDesc")}
           action={
             <button
               type="button"
@@ -149,7 +149,7 @@ export default function MarketplacePage() {
               }}
               className="min-h-[44px] px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium"
             >
-              Show All Products
+              {t("customer.showAllProducts")}
             </button>
           }
         />
