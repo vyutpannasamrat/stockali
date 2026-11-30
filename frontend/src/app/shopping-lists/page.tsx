@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ClipboardList, PackageCheck, Plus, Send } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import {
   cancelCustomerPickup,
   createShoppingList,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/api";
 
 export default function ShoppingListsPage() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<"lists" | "orders">("lists");
   const [stores, setStores] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -89,7 +91,7 @@ export default function ShoppingListsPage() {
 
   return (
     <AppShell
-      title={activeTab === "orders" ? "My Pickup Orders" : "Shopping Lists & Pickups"}
+      title={activeTab === "orders" ? t("shopping.ordersTitle") : t("shopping.title")}
       subtitle="Build a store list, submit for pickup, and pay directly at the shop"
     >
       <div className="flex gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Shopping and orders tabs">
@@ -104,7 +106,7 @@ export default function ShoppingListsPage() {
               : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
           }`}
         >
-          Shopping Lists ({lists.length})
+          {t("shopping.listsTab")} ({lists.length})
         </button>
         <button
           type="button"
@@ -117,7 +119,7 @@ export default function ShoppingListsPage() {
               : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
           }`}
         >
-          Pickup Orders ({pickups.length})
+          {t("shopping.ordersTab")} ({pickups.length})
         </button>
       </div>
 

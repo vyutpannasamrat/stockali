@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { LocateFixed, MapPin, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { getStores, getStoresGeoJSON } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 
 const StoreMap = dynamic(() => import("@/components/map/StoreMap"), { ssr: false });
 
@@ -33,6 +34,7 @@ const STORE_TYPES = [
 ];
 
 export default function MapPage() {
+  const { t } = useI18n();
   const router = useRouter();
   const [features, setFeatures] = useState<any[]>([]);
   const [stores, setStores] = useState<any[]>([]);
@@ -91,13 +93,13 @@ export default function MapPage() {
 
   return (
     <AppShell
-      title="Nearby Stores"
-      subtitle="Find local stores within 2–25 km of your location"
+      title={t("map.title")}
+      subtitle={t("map.subtitle")}
     >
       <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-slate-700 flex items-center gap-1">
-            <MapPin className="w-4 h-4 text-blue-600" /> Choose City:
+            <MapPin className="w-4 h-4 text-blue-600" /> {t("map.chooseCity")}
           </span>
           {CITY_PRESETS.map((c) => (
             <button

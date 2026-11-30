@@ -21,6 +21,11 @@ async def test_b2c_search_compare_shopping_list_pickup_and_profile():
         r_pop = await client.get("/api/v1/products/popular-searches")
         assert r_pop.status_code == 200
 
+        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
+        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+        r_batches = (await client.get("/api/v1/retailer/batches", headers=r_hdr)).json()
+        retailer_store_ids = {b["store_id"] for b in r_batches}
+
         pid = r_auto.json()[0]["id"]
         r_cmp = await client.get("/api/v1/products/compare", params={"product_id": pid, "in_stock_only": True})
         assert r_cmp.status_code == 200
@@ -42,8 +47,13 @@ async def test_b2c_search_compare_shopping_list_pickup_and_profile():
         )
         assert r_ver.status_code == 200 and r_ver.json()["mode"] == "DEMONSTRATION"
 
-        # 3. Store profile, trends, highlights
-        sid = r_cmp.json()["items"][0]["store_id"]
+        # 3. Store profile, trends, highlights (pick a store owned by retailer1 if available in compare, else from retailer1 batches)
+        matched_cmp = next((it for it in r_cmp.json()["items"] if it["store_id"] in retailer_store_ids), None)
+        if matched_cmp:
+            sid = matched_cmp["store_id"]
+        else:
+            sid = r_batches[0]["store_id"]
+            pid = r_batches[0]["product_id"]
         r_sp = await client.get(f"/api/v1/customer/stores/{sid}/profile")
         assert r_sp.status_code == 200 and r_sp.json()["store"]["verification_status"] == "verified"
 
@@ -69,8 +79,6 @@ async def test_b2c_search_compare_shopping_list_pickup_and_profile():
         assert (await client.get("/api/v1/admin/verifications", headers=c_hdr)).status_code == 403
 
         # 6. Retailer accepts & marks ready, then customer views notifications
-        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
-        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
         assert (
             await client.post(f"/api/v1/retailer/pickups/{pk_id}/status", json={"status": "ready"}, headers=r_hdr)
         ).status_code == 200
@@ -125,10 +133,11 @@ async def test_phase2_phase3_draft_edit_sub_cancel_restock_notify_and_catalog():
         r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
         r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
 
-        prods = (await client.get("/api/v1/products", params={"limit": 3})).json()
-        pid1, pid2 = prods[0]["id"], prods[1]["id"]
-        cmp_data = (await client.get("/api/v1/products/compare", params={"product_id": pid1, "in_stock_only": True})).json()
-        sid = cmp_data["items"][0]["store_id"]
+        r_batches = (await client.get("/api/v1/retailer/batches", headers=r_hdr)).json()
+        sid = r_batches[0]["store_id"]
+        store_inv = (await client.get(f"/api/v1/inventory/{sid}", headers=r_hdr)).json()
+        in_stock_prods = [it["product_id"] for it in store_inv if it["current_stock"] >= 2]
+        pid1, pid2 = in_stock_prods[0], in_stock_prods[1]
 
         # 1. Draft shopping list PATCH & item DELETE (B2C-G-05, B2C-G-06)
         sl = await client.post(
@@ -276,8 +285,8 @@ async def test_phase3_retailer_batches_thresholds_trends_and_bulk():
 
         # 2. Thresholds update (B2B-D-10/11/12)
         prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
-        pid = prods[0]["id"]
         sid = batches[0]["store_id"]
+        pid = batches[0]["product_id"]
         th = await client.patch(
             f"/api/v1/retailer/thresholds/{sid}/{pid}",
             json={"reorder_point": 12, "safety_stock": 6, "max_stock_level": 200},

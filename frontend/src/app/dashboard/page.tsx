@@ -23,6 +23,7 @@ import {
 import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import {
   getApiErrorMessage,
   getDashboard,
@@ -33,6 +34,7 @@ import {
 } from "@/lib/api";
 
 export default function DashboardPage() {
+  const { t } = useI18n();
   const [simpleMode] = useSimpleMode();
   const [stores, setStores] = useState<any[]>([]);
   const [storeId, setStoreId] = useState<string>("");
@@ -78,8 +80,8 @@ export default function DashboardPage() {
 
   return (
     <AppShell
-      title="Store Overview"
-      subtitle="Pending pickup orders, low-stock alerts, today's sales, and restocking actions"
+      title={t("dashboard.title")}
+      subtitle={t("dashboard.subtitle")}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
         <label htmlFor="dashboard-store-filter" className="text-sm font-semibold text-slate-700">
@@ -118,21 +120,21 @@ export default function DashboardPage() {
             <KpiCard
               simple={simpleMode}
               icon={<PackageCheck className="w-5 h-5 text-blue-600" />}
-              label="Pending Pickup Orders"
+              label={t("retailer.pendingPickups")}
               value={String(pendingPickups)}
               sub="Orders waiting to be packed or collected"
             />
             <KpiCard
               simple={simpleMode}
               icon={<AlertTriangle className="w-5 h-5 text-amber-600" />}
-              label="Low-Stock Products"
+              label={t("retailer.lowStock")}
               value={String(k.low_stock_products + k.stockout_products)}
               sub={`${k.stockout_products} out of stock`}
             />
             <KpiCard
               simple={simpleMode}
               icon={<ShoppingBag className="w-5 h-5 text-emerald-600" />}
-              label="Recent Sales"
+              label={t("retailer.todaySales")}
               value={`${k.daily_sales_units} units`}
               sub={`7-day total: ${k.weekly_sales_units} units`}
             />
@@ -152,21 +154,21 @@ export default function DashboardPage() {
               className={`${btnSize} rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center justify-center gap-2`}
             >
               <PackageCheck className="w-5 h-5" />
-              Review Pickup Orders
+              {t("dashboard.reviewPickups")}
             </Link>
             <Link
               href="/inventory"
               className={`${btnSize} rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold flex items-center justify-center gap-2`}
             >
               <Boxes className="w-5 h-5" />
-              Update Stock &amp; Record Sale
+              {t("dashboard.updateStock")}
             </Link>
             <Link
               href="/replenishment"
               className={`${btnSize} rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-2`}
             >
               <Compass className="w-5 h-5" />
-              Restock Products
+              {t("dashboard.restockProducts")}
             </Link>
           </div>
 
@@ -174,7 +176,7 @@ export default function DashboardPage() {
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className={`font-bold text-slate-900 ${simpleMode ? "text-lg" : "text-base"}`}>
-                Important Stock Alerts
+                {t("dashboard.importantAlerts")}
               </h2>
               <Link href="/inventory" className="text-sm text-blue-600 font-medium hover:underline">
                 Manage Inventory →

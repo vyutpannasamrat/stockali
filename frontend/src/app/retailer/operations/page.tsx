@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
 import { ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import {
   decideDiscount,
   decideHighlight,
@@ -24,6 +25,7 @@ import {
 type TabKey = "pickups" | "batches" | "movements" | "pricing" | "categories" | "verification";
 
 export default function RetailerOperationsPage() {
+  const { t } = useI18n();
   const [simpleMode] = useSimpleMode();
   const [tab, setTab] = useState<TabKey>("pickups");
   const [pickups, setPickups] = useState<any[]>([]);
@@ -86,7 +88,7 @@ export default function RetailerOperationsPage() {
 
   return (
     <AppShell
-      title="Store Operations"
+      title={t("operations.title")}
       subtitle="Manage pickup orders, stock batches, pricing, restock schedules, and store settings"
     >
       {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={loadAll} />}

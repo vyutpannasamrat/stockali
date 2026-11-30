@@ -43,6 +43,29 @@ describe("STOCKALI UX Simplification & Accessibility", () => {
     expect(screen.getByTestId("home-label").textContent).toBe("होम");
     fireEvent.click(screen.getByText("Switch PA"));
     expect(screen.getByTestId("home-label").textContent).toBe("ਹੋਮ");
+    expect(localStorage.getItem("stockali_lang")).toBe("pa");
+  });
+
+  it("persists language across remounts and falls back cleanly for missing keys", () => {
+    localStorage.setItem("stockali_lang", "hi");
+    function FallbackProbe() {
+      const { lang, t } = useI18n();
+      return (
+        <div>
+          <span data-testid="persisted-lang">{lang}</span>
+          <span data-testid="fallback-explicit">{t("nonexistent.key", "Safe Fallback")}</span>
+          <span data-testid="fallback-raw">{t("nonexistent.raw")}</span>
+        </div>
+      );
+    }
+    render(
+      <I18nProvider>
+        <FallbackProbe />
+      </I18nProvider>
+    );
+    expect(screen.getByTestId("persisted-lang").textContent).toBe("hi");
+    expect(screen.getByTestId("fallback-explicit").textContent).toBe("Safe Fallback");
+    expect(screen.getByTestId("fallback-raw").textContent).toBe("nonexistent.raw");
   });
 
   it("renders Customer 5-item navigation and mobile bottom bar when signed in as customer", () => {

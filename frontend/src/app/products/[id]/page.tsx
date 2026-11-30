@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Bell, CheckCircle2, ClipboardList, MapPin, PackageX, Store } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { useI18n } from "@/lib/i18n";
 import {
   createRestockRequest,
   createShoppingList,
@@ -23,6 +24,7 @@ const CITY_PRESETS = [
 ];
 
 export default function ProductDetailPage() {
+  const { t } = useI18n();
   const params = useParams();
   const productId = params?.id as string;
   const [data, setData] = useState<any>(null);
@@ -144,7 +146,7 @@ export default function ProductDetailPage() {
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-semibold text-slate-900 flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-blue-600" /> Compare Nearby Stores
+                <MapPin className="w-4 h-4 text-blue-600" /> {t("customer.compareStores")}
               </h3>
               <div className="flex flex-wrap items-center gap-2">
                 {CITY_PRESETS.map((c) => (
