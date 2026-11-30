@@ -202,3 +202,77 @@ async def detect_inventory_anomalies(
                 }
             )
     return {"anomaly_count": len(anomalies), "anomalies": anomalies[:25]}
+
+
+@router.get("/eda-summary")
+async def get_eda_summary(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Real SQL EDA summary separating observed sales from customer intent signals."""
+    from app.models.platform_v3 import PickupRequest
+
+    total_sales_rows = (await db.execute(select(func.count(Sale.id)))).scalar_one()
+    zero_sales_rows = (await db.execute(select(func.count(Sale.id)).where(Sale.units_sold == 0))).scalar_one()
+    total_units = float((await db.execute(select(func.coalesce(func.sum(Sale.units_sold), 0)))).scalar_one())
+
+    ev_counts_rows = (
+        await db.execute(select(CustomerEvent.event_type, func.count(CustomerEvent.id)).group_by(CustomerEvent.event_type))
+    ).all()
+    ev_counts = {str(k): int(v) for k, v in ev_counts_rows}
+    restock_reqs = (await db.execute(select(func.count(RestockRequest.id)))).scalar_one()
+    total_pickups = (await db.execute(select(func.count(PickupRequest.id)))).scalar_one()
+    collected_pickups = (
+        await db.execute(select(func.count(PickupRequest.id)).where(PickupRequest.status == "collected"))
+    ).scalar_one()
+
+    return {
+        "observed_sales": {
+            "total_rows": int(total_sales_rows),
+            "zero_sales_rows": int(zero_sales_rows),
+            "intermittency_pct": round((zero_sales_rows / max(1, total_sales_rows)) * 100.0, 2),
+            "total_units_sold": total_units,
+        },
+        "customer_intent_signals": {
+            "views": ev_counts.get("view", 0),
+            "searches": ev_counts.get("search", 0),
+            "oos_searches": ev_counts.get("oos_search", 0),
+            "restock_requests": int(restock_reqs),
+            "pickup_submissions": int(total_pickups),
+            "collected_pickups": int(collected_pickups),
+        },
+        "data_note": "[SYNTHETIC] Operational dataset summary; Kaggle M5 benchmark is evaluated separately (is_synthetic=False).",
+    }
+
+
+@router.get("/discount-outcomes")
+async def get_discount_outcomes(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Observational summary of approved/rejected discount recommendations (not a causal uplift claim)."""
+    from app.models.platform_v3 import DiscountRecommendation
+
+    rows = (
+        await db.execute(
+            select(DiscountRecommendation, Product)
+            .join(Product, DiscountRecommendation.product_id == Product.id)
+            .order_by(DiscountRecommendation.created_at.desc())
+            .limit(30)
+        )
+    ).all()
+    return {
+        "methodology_note": "Observational tracking of discount decisions; causal sales uplift requires randomized price experiments.",
+        "items": [
+            {
+                "id": str(d.id),
+                "product_name": p.name,
+                "status": d.status,
+                "is_published": d.is_published,
+                "recommended_discount_pct": d.recommended_discount_pct,
+                "expected_revenue": d.expected_revenue,
+                "expected_margin_pct": d.expected_margin_pct,
+            }
+            for d, p in rows
+        ],
+    }

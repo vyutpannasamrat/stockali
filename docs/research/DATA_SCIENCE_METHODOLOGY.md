@@ -1,0 +1,2 @@
+# Data Science Methodology
+STOCKALI separates **observed sales** (`sales`), **inventory state** (`store_products`), and **customer intent signals** (`customer_events`: `view`, `search`, `oos_search`; `restock_requests`; `pickup_requests`). Intent signals are never equated with realized sales. Live SQL EDA (`GET /api/v1/ds/eda-summary`), ABC-XYZ Pareto/CV segmentation (`GET /api/v1/ds/abc-xyz`), inventory turnover (`GET /api/v1/ds/turnover`), and z-score anomaly detection (`GET /api/v1/ds/anomalies`) run directly against PostgreSQL 16.

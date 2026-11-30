@@ -1,0 +1,2 @@
+# Replenishment Methodology
+`Reorder Quantity = max(0, Target Inventory - (current_stock - reserved_stock))` subject to `custom_restock_categories.moq`, `safety_stock`, `supplier_lead_time_days`, and `max_stock_level`. All recommendations include plain-language `reason` explanations and require explicit retailer decision (`accepted` / `adjusted` / `dismissed`) via `/api/v1/retailer/restock-records`.

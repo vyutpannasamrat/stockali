@@ -337,3 +337,19 @@ async def test_phase4_admin_governance_catalog_and_retention():
         logs = (await client.get("/api/v1/admin/audit-logs", headers=a_hdr)).json()
         actions = {l["action"] for l in logs}
         assert "category_merged" in actions and "customer_events_retention_purge" in actions
+
+
+@pytest.mark.asyncio
+async def test_phase5_ds_eda_and_discount_outcomes():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
+        r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
+
+        eda = await client.get("/api/v1/ds/eda-summary", headers=r_hdr)
+        assert eda.status_code == 200
+        d = eda.json()
+        assert "observed_sales" in d and "customer_intent_signals" in d
+        assert d["observed_sales"]["total_rows"] >= 1
+
+        disc = await client.get("/api/v1/ds/discount-outcomes", headers=r_hdr)
+        assert disc.status_code == 200 and "methodology_note" in disc.json()
