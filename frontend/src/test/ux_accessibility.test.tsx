@@ -5,6 +5,7 @@ import { I18nProvider, LANGUAGE_OPTIONS, useI18n } from "../lib/i18n";
 import { AppShell } from "../components/layout/AppShell";
 import { ConfirmDialog, EmptyState, ErrorBanner } from "../components/ui/FeedbackStates";
 import { getApiErrorMessage, isForbiddenError } from "../lib/api";
+import { isIntelligenceRoute } from "../lib/theme";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/marketplace",
@@ -166,5 +167,39 @@ describe("STOCKALI UX Simplification & Accessibility", () => {
 
     expect(isForbiddenError({ response: { status: 403 } })).toBe(true);
     expect(getApiErrorMessage({ message: "Network Error" })).toContain("Unable to reach the server");
+  });
+
+  it("enforces Dual-Layer theme separation between Intelligence routes and Operational routes", () => {
+    expect(isIntelligenceRoute("/forecasts")).toBe(true);
+    expect(isIntelligenceRoute("/signals")).toBe(true);
+    expect(isIntelligenceRoute("/research")).toBe(true);
+    expect(isIntelligenceRoute("/dashboard/command-center")).toBe(true);
+    expect(isIntelligenceRoute("/dashboard/graph-explorer")).toBe(true);
+    expect(isIntelligenceRoute("/dashboard")).toBe(false);
+    expect(isIntelligenceRoute("/marketplace")).toBe(false);
+    expect(isIntelligenceRoute("/admin")).toBe(false);
+
+    localStorage.setItem("stockali_username", "retailer1");
+    localStorage.setItem("stockali_role", "retailer");
+
+    const { container, rerender } = render(
+      <I18nProvider>
+        <AppShell title="7-Day Demand Forecasting" theme="intelligence">
+          <div>Dark Intel</div>
+        </AppShell>
+      </I18nProvider>
+    );
+    expect(container.querySelector('[data-theme="intelligence"]')).toBeTruthy();
+    expect(screen.getByText(/Intelligence Mode/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Operational View/i })).toBeTruthy();
+
+    rerender(
+      <I18nProvider>
+        <AppShell title="Store Overview" theme="operational">
+          <div>Light Ops</div>
+        </AppShell>
+      </I18nProvider>
+    );
+    expect(container.querySelector('[data-theme="operational"]')).toBeTruthy();
   });
 });

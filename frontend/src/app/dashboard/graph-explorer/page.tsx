@@ -12,6 +12,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { INTEL_SURFACE } from "@/lib/theme";
 import {
   getGraphCommunities,
   getGraphSubgraph,
@@ -196,13 +197,13 @@ export default function GraphExplorerPage() {
             "background-color": "data(color)",
             label: "data(label)",
             "font-size": "10px",
-            color: "#1e293b",
+            color: "#e2e8f0",
             "text-valign": "bottom",
             "text-margin-y": 4,
             width: "mapData(degree, 1, 25, 22, 46)",
             height: "mapData(degree, 1, 25, 22, 46)",
             "border-width": 2,
-            "border-color": "#ffffff",
+            "border-color": "#0f172a",
           },
         },
         {
@@ -225,11 +226,11 @@ export default function GraphExplorerPage() {
           selector: "edge",
           style: {
             width: 1.5,
-            "line-color": "#cbd5e1",
-            "target-arrow-color": "#94a3b8",
+            "line-color": "#475569",
+            "target-arrow-color": "#64748b",
             "target-arrow-shape": "triangle",
             "curve-style": "bezier",
-            opacity: 0.75,
+            opacity: 0.8,
           },
         },
         {
@@ -276,7 +277,7 @@ export default function GraphExplorerPage() {
       subtitle="Apache Spark 4.3.0 GraphX (Scala 2.13) networks persisted as Parquet in MinIO"
     >
       {/* Graph Selector Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
+      <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap items-center justify-between gap-3`}>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -292,10 +293,10 @@ export default function GraphExplorerPage() {
                 setVertexTypeFilter("");
                 setGraphType(g.id);
               }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
                 graphType === g.id
-                  ? "bg-slate-900 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
+                  : "bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800"
               }`}
             >
               {g.label}
@@ -304,7 +305,7 @@ export default function GraphExplorerPage() {
         </div>
 
         {subgraph?.sampled && (
-          <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">
+          <span className="px-2.5 py-1 rounded-full bg-amber-950/70 text-amber-200 border border-amber-500/30 text-xs font-semibold">
             SAMPLED SUBGRAPH ({subgraph.nodes?.length || 0} / {subgraph.total_vertices} nodes)
           </span>
         )}
@@ -321,32 +322,34 @@ export default function GraphExplorerPage() {
             { label: "Isolated Nodes", value: summary.isolated_vertex_count },
             { label: "Exec Time", value: `${summary.execution_ms} ms` },
           ].map((k) => (
-            <div key={k.label} className="bg-white p-3 rounded-xl border border-slate-200">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+            <div key={k.label} className={`${INTEL_SURFACE.card} p-3`}>
+              <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
                 {k.label}
               </div>
-              <div className="text-lg font-bold text-slate-900 mt-0.5">{k.value}</div>
+              <div className="text-lg font-bold text-cyan-400 mt-0.5">{k.value}</div>
             </div>
           ))}
         </div>
       )}
 
       {/* Filters Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center gap-3">
+      <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap items-center gap-3`}>
         <div className="flex items-center gap-2 flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-slate-400" />
           <input
             type="text"
+            aria-label="Filter by product or store name"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Filter by product or store name..."
-            className="w-full text-sm border border-slate-200 rounded-lg px-3 py-1.5"
+            className="w-full min-h-[44px] text-sm border border-slate-700 bg-slate-950 text-slate-100 rounded-lg px-3 py-1.5"
           />
         </div>
         <select
+          aria-label="Filter by node type"
           value={vertexTypeFilter}
           onChange={(e) => setVertexTypeFilter(e.target.value)}
-          className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+          className={INTEL_SURFACE.input}
         >
           <option value="">All Node Types</option>
           <option value="product">Products</option>
@@ -354,9 +357,10 @@ export default function GraphExplorerPage() {
           <option value="session">Sessions (Pseudonymous)</option>
         </select>
         <select
+          aria-label="Maximum edges"
           value={maxEdges}
           onChange={(e) => setMaxEdges(Number(e.target.value))}
-          className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+          className={INTEL_SURFACE.input}
         >
           <option value={40}>Max 40 edges</option>
           <option value={80}>Max 80 edges</option>
@@ -364,103 +368,104 @@ export default function GraphExplorerPage() {
         </select>
         <input
           type="number"
+          aria-label="Minimum edge weight"
           min={0}
           value={minWeight}
           onChange={(e) => setMinWeight(Number(e.target.value) || 0)}
           placeholder="Min weight"
-          className="w-24 text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
+          className="w-24 min-h-[44px] text-xs border border-slate-700 bg-slate-950 text-slate-100 rounded-lg px-2.5 py-1.5"
         />
         <button
           onClick={() => loadGraph(graphType)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-cyan-600 text-white text-xs font-semibold hover:bg-cyan-500"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Apply
         </button>
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+        <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-sm">
           {error}
         </div>
       )}
 
       {/* Main Canvas + Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-100 bg-slate-50">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-              <Network className="w-4 h-4 text-blue-600" />
+        <div className={`lg:col-span-2 ${INTEL_SURFACE.card} overflow-hidden flex flex-col`}>
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-950/70">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <Network className="w-4 h-4 text-cyan-400" />
               Interactive Cytoscape.js Graph ({subgraph?.nodes?.length || 0} nodes,{" "}
               {subgraph?.edges?.length || 0} edges)
             </div>
             <div className="flex items-center gap-1">
               <button
                 onClick={() => cyRef.current?.zoom((cyRef.current?.zoom() || 1) * 1.2)}
-                className="p-1.5 rounded hover:bg-slate-200 text-slate-600"
+                className="p-1.5 rounded hover:bg-slate-800 text-slate-300"
                 title="Zoom in"
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
               <button
                 onClick={() => cyRef.current?.zoom((cyRef.current?.zoom() || 1) * 0.8)}
-                className="p-1.5 rounded hover:bg-slate-200 text-slate-600"
+                className="p-1.5 rounded hover:bg-slate-800 text-slate-300"
                 title="Zoom out"
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
               <button
                 onClick={() => cyRef.current?.fit(undefined, 25)}
-                className="p-1.5 rounded hover:bg-slate-200 text-slate-600"
+                className="p-1.5 rounded hover:bg-slate-800 text-slate-300"
                 title="Fit graph"
               >
                 <Maximize2 className="w-4 h-4" />
               </button>
             </div>
           </div>
-          <div className="relative h-[460px] w-full bg-slate-50/40">
+          <div className="relative h-[460px] w-full bg-slate-950">
             {loading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-white/70 z-10 text-sm text-slate-600">
+              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 z-10 text-sm text-slate-300">
                 Loading GraphX subgraph...
               </div>
             )}
             <div ref={containerRef} className="w-full h-full" />
           </div>
           {summary?.notes && (
-            <div className="px-4 py-2 border-t border-slate-100 bg-slate-50 text-[11px] text-slate-500">
+            <div className="px-4 py-2 border-t border-slate-800 bg-slate-950/70 text-[11px] text-slate-400">
               {summary.notes} (Run: <code>{summary.run_id}</code> · {summary.executed_at_utc})
             </div>
           )}
         </div>
 
         {/* Node Inspector Panel */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col gap-3">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-blue-600" />
+        <div className={`${INTEL_SURFACE.card} p-4 flex flex-col gap-3`}>
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <GitBranch className="w-4 h-4 text-cyan-400" />
             Node Inspector
           </h3>
           {!selectedNode ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-400">
               Click any node in the graph to inspect its GraphX attributes, community, and 1-hop neighbors.
             </p>
           ) : (
             <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                <div className="font-bold text-sm text-slate-900">{selectedNode.label}</div>
-                <div className="text-slate-500">
-                  Type: <span className="font-semibold">{selectedNode.vertex_type}</span> · Community:{" "}
-                  <span className="font-semibold">{selectedNode.community_id}</span>
+              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+                <div className="font-bold text-sm text-white">{selectedNode.label}</div>
+                <div className="text-slate-400">
+                  Type: <span className="font-semibold text-slate-200">{selectedNode.vertex_type}</span> · Community:{" "}
+                  <span className="font-semibold text-cyan-400">{selectedNode.community_id}</span>
                 </div>
-                <div className="text-slate-600">
+                <div className="text-slate-300">
                   Degree: <b>{selectedNode.degree}</b> · Weighted:{" "}
                   <b>{Number(selectedNode.weighted_degree || 0).toFixed(2)}</b>
                 </div>
                 {selectedNode.pagerank !== undefined && (
-                  <div className="text-slate-600">
+                  <div className="text-slate-300">
                     PageRank: <b>{Number(selectedNode.pagerank).toFixed(4)}</b>
                   </div>
                 )}
                 {selectedNode.coverage_ratio !== undefined && (
-                  <div className="text-slate-600">
+                  <div className="text-slate-300">
                     Coverage: <b>{(Number(selectedNode.coverage_ratio) * 100).toFixed(1)}%</b>
                   </div>
                 )}
@@ -468,19 +473,19 @@ export default function GraphExplorerPage() {
 
               <button
                 onClick={handleExpandNeighbors}
-                className="w-full py-1.5 px-3 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800"
+                className="min-h-[44px] w-full py-1.5 px-3 rounded-lg bg-cyan-600 text-white font-semibold hover:bg-cyan-500"
               >
                 Expand 1-Hop Neighbors ({neighborsData?.neighbors?.length || 0})
               </button>
 
-              <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+              <div className="max-h-60 overflow-y-auto divide-y divide-slate-800">
                 {(neighborsData?.neighbors || []).slice(0, 20).map((nb: any) => (
                   <button
                     key={nb.vertex_id}
                     onClick={() => handleSelectVertex(String(nb.vertex_id))}
-                    className="w-full text-left py-1.5 px-1 hover:bg-slate-50 flex items-center justify-between"
+                    className="w-full text-left py-2 px-1 hover:bg-slate-800/60 flex items-center justify-between"
                   >
-                    <span className="font-medium text-slate-800 truncate">{nb.label}</span>
+                    <span className="font-medium text-slate-200 truncate">{nb.label}</span>
                     <span className="text-[11px] text-slate-400">{nb.vertex_type}</span>
                   </button>
                 ))}
@@ -491,13 +496,13 @@ export default function GraphExplorerPage() {
       </div>
 
       {/* Communities Table */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
+      <div className={`${INTEL_SURFACE.card} p-4`}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold text-slate-900">Communities & Coverage Breakdown</h3>
+          <h3 className="text-sm font-bold text-white">Communities & Coverage Breakdown</h3>
           {communityFilter && (
             <button
               onClick={() => setCommunityFilter("")}
-              className="text-xs text-blue-600 hover:underline"
+              className="text-xs text-cyan-400 hover:underline"
             >
               Clear community filter
             </button>
@@ -505,20 +510,20 @@ export default function GraphExplorerPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="text-slate-500 border-b border-slate-200">
+            <thead className={INTEL_SURFACE.tableHead}>
               <tr>
                 <th className="py-2 pr-4">Community / Store</th>
                 <th className="py-2 pr-4">Details</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className={INTEL_SURFACE.tableRow}>
               {communities.slice(0, 12).map((c, idx) => (
-                <tr key={idx} className="hover:bg-slate-50">
-                  <td className="py-2 pr-4 font-semibold text-slate-800">
+                <tr key={idx} className="hover:bg-slate-800/40">
+                  <td className="py-2 pr-4 font-semibold text-slate-100">
                     {c.community_id !== undefined ? (
                       <button
                         onClick={() => setCommunityFilter(String(c.community_id))}
-                        className="text-blue-600 hover:underline"
+                        className="text-cyan-400 hover:underline"
                       >
                         Community #{c.community_id}
                       </button>
@@ -526,7 +531,7 @@ export default function GraphExplorerPage() {
                       `${c.src_label} (${c.product_category})`
                     )}
                   </td>
-                  <td className="py-2 pr-4 text-slate-600">
+                  <td className="py-2 pr-4 text-slate-300">
                     {c.members
                       ? `${c.member_count} members: ${c.members.slice(0, 5).join(", ")}`
                       : c.products

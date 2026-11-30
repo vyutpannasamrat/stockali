@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { SyntheticBadge } from "@/components/synthetic-badge";
 import { LANGUAGE_OPTIONS, SupportedLang, useI18n } from "@/lib/i18n";
+import { isIntelligenceRoute } from "@/lib/theme";
 
 export function useSimpleMode(): [boolean, (val: boolean) => void] {
   const [simple, setSimpleState] = useState(false);
@@ -96,10 +97,12 @@ const ADMIN_NAV: NavItem[] = [
 export function AppShell({
   title,
   subtitle,
+  theme,
   children,
 }: {
   title: string;
   subtitle?: string;
+  theme?: "operational" | "intelligence";
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -108,7 +111,9 @@ export function AppShell({
   const [simpleMode, setSimpleMode] = useSimpleMode();
   const [user, setUser] = useState<{ username: string; role: string } | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const isIntelligence =
+    theme === "intelligence" || (theme !== "operational" && isIntelligenceRoute(pathname));
+  const [showAdvanced, setShowAdvanced] = useState(isIntelligence);
   const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
@@ -153,7 +158,12 @@ export function AppShell({
   }
 
   return (
-    <div className={`min-h-screen bg-slate-50 flex ${simpleMode && isRetailerView ? "text-base" : ""}`}>
+    <div
+      data-theme={isIntelligence ? "intelligence" : "operational"}
+      className={`min-h-screen flex ${
+        isIntelligence ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
+      } ${simpleMode && isRetailerView ? "text-base" : ""}`}
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-sm focus:font-semibold"
@@ -173,7 +183,9 @@ export function AppShell({
       {/* Sidebar */}
       <aside
         aria-label="Primary navigation"
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 ${
+          isIntelligence ? "bg-slate-950 border-r border-slate-800" : "bg-slate-900"
+        } text-slate-100 flex flex-col shrink-0 transition-transform duration-200 md:static md:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -240,7 +252,9 @@ export function AppShell({
                         onClick={() => setMobileOpen(false)}
                         className={`flex items-center gap-3 px-3 py-2 min-h-[44px] rounded-lg text-sm transition-colors ${
                           active
-                            ? "bg-blue-600 text-white font-medium"
+                            ? isIntelligence
+                              ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-medium"
+                              : "bg-blue-600 text-white font-medium"
                             : "text-slate-300 hover:bg-slate-800 hover:text-white"
                         }`}
                       >
@@ -303,24 +317,55 @@ export function AppShell({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <header
+          className={`px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b ${
+            isIntelligence
+              ? "bg-slate-900/95 border-slate-800 text-slate-100"
+              : "bg-white border-slate-200 text-slate-900"
+          }`}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className={`md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                isIntelligence
+                  ? "border-slate-700 text-slate-200 hover:bg-slate-800"
+                  : "border-slate-200 text-slate-700 hover:bg-slate-100"
+              }`}
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{title}</h1>
-              {subtitle && <p className="text-xs sm:text-sm text-slate-600">{subtitle}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className={`text-lg sm:text-xl font-bold truncate ${isIntelligence ? "text-white" : "text-slate-900"}`}>
+                  {title}
+                </h1>
+                {isIntelligence && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    Intelligence Mode
+                  </span>
+                )}
+              </div>
+              {subtitle && (
+                <p className={`text-xs sm:text-sm ${isIntelligence ? "text-slate-400" : "text-slate-600"}`}>
+                  {subtitle}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isRetailerView && (
+            {isIntelligence && (
+              <Link
+                href={isAdminView ? "/admin" : isRetailerView ? "/dashboard" : "/marketplace"}
+                className="min-h-[44px] inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-200"
+              >
+                Operational View
+              </Link>
+            )}
+            {isRetailerView && !isIntelligence && (
               <button
                 type="button"
                 onClick={() => setSimpleMode(!simpleMode)}
@@ -339,24 +384,36 @@ export function AppShell({
             <label className="sr-only" htmlFor="app-language-select">
               Select language
             </label>
-            <div className="inline-flex items-center gap-1.5 border border-slate-300 rounded-lg px-2.5 bg-white min-h-[44px]">
-              <Globe className="w-4 h-4 text-slate-500 shrink-0" />
+            <div
+              className={`inline-flex items-center gap-1.5 border rounded-lg px-2.5 min-h-[44px] ${
+                isIntelligence
+                  ? "border-slate-700 bg-slate-950 text-slate-200"
+                  : "border-slate-300 bg-white text-slate-700"
+              }`}
+            >
+              <Globe className={`w-4 h-4 shrink-0 ${isIntelligence ? "text-cyan-400" : "text-slate-500"}`} />
               <select
                 id="app-language-select"
                 aria-label="Select language"
                 value={lang}
                 onChange={(e) => setLang(e.target.value as SupportedLang)}
-                className="bg-transparent text-xs sm:text-sm font-medium text-slate-700 focus:outline-none py-1.5"
+                className={`bg-transparent text-xs sm:text-sm font-medium focus:outline-none py-1.5 ${
+                  isIntelligence ? "text-slate-100" : "text-slate-700"
+                }`}
               >
                 {LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
+                  <option
+                    key={opt.code}
+                    value={opt.code}
+                    className={isIntelligence ? "bg-slate-900 text-slate-100" : "bg-white text-slate-900"}
+                  >
                     {opt.nativeLabel}
                   </option>
                 ))}
               </select>
             </div>
 
-            <SyntheticBadge />
+            <SyntheticBadge dark={isIntelligence} />
           </div>
         </header>
 

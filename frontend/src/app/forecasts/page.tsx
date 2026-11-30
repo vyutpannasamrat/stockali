@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
+import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
 import {
   generateForecasts,
   getProducts,
@@ -104,12 +105,13 @@ export default function ForecastsPage() {
       title="7-Day Demand Forecasting"
       subtitle="Observed sales (historical) vs estimated demand (7-day horizon) per signal tier"
     >
-      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center justify-between">
+      <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap gap-3 items-center justify-between`}>
         <div className="flex flex-wrap gap-2.5">
           <select
+            aria-label="Select store"
             value={storeId}
             onChange={(e) => setStoreId(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+            className={INTEL_SURFACE.input}
           >
             {stores.map((s) => (
               <option key={s.id} value={s.id}>
@@ -119,9 +121,10 @@ export default function ForecastsPage() {
           </select>
 
           <select
+            aria-label="Select product"
             value={productId}
             onChange={(e) => setProductId(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+            className={INTEL_SURFACE.input}
           >
             {products.map((p) => (
               <option key={p.id} value={p.id}>
@@ -131,9 +134,10 @@ export default function ForecastsPage() {
           </select>
 
           <select
+            aria-label="Select signal tier"
             value={tier}
             onChange={(e) => setTier(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+            className={INTEL_SURFACE.input}
           >
             {["F0", "F0+", "F1", "F2", "F3"].map((t) => (
               <option key={t} value={t}>
@@ -143,9 +147,10 @@ export default function ForecastsPage() {
           </select>
 
           <select
+            aria-label="Select forecasting model"
             value={modelName}
             onChange={(e) => setModelName(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+            className={INTEL_SURFACE.input}
           >
             <option value="lgbm">LightGBM</option>
             <option value="xgboost">XGBoost</option>
@@ -155,7 +160,7 @@ export default function ForecastsPage() {
         <button
           onClick={handleGenerate}
           disabled={running}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium disabled:opacity-50"
+          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold disabled:opacity-50"
         >
           <Play className="w-4 h-4" />
           {running ? "Training Models..." : "Re-run ML Pipeline"}
@@ -163,46 +168,47 @@ export default function ForecastsPage() {
       </div>
 
       {msg && (
-        <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
+        <div className="p-3 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-xs text-cyan-200">
           {msg}
         </div>
       )}
 
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+      <div className={`${INTEL_SURFACE.card} p-5 space-y-3`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-semibold text-slate-900">
+            <h2 className="font-semibold text-white">
               Observed Sales vs 7-Day Forecast ({modelName.toUpperCase()} · {tier})
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-400">
               Shaded band shows heuristic ±1.645σ residual interval (not a probabilistic quantile).
             </p>
           </div>
           <div className="text-right">
-            <div className="text-xs text-slate-500">7-Day Total Estimated Demand</div>
-            <div className="text-xl font-bold text-blue-600">{total7d.toFixed(1)} units</div>
+            <div className="text-xs text-slate-400">7-Day Total Estimated Demand</div>
+            <div className="text-xl font-bold text-cyan-400">{total7d.toFixed(1)} units</div>
           </div>
         </div>
 
         <div className="h-80 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Legend />
+              <CartesianGrid strokeDasharray="3 3" stroke={INTEL_CHART.grid} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
+              <YAxis tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
+              <Tooltip contentStyle={INTEL_CHART.tooltipStyle} />
+              <Legend wrapperStyle={{ color: "#cbd5e1", fontSize: "12px" }} />
               <Area
                 type="monotone"
                 dataKey="confidence_range"
-                fill="#dbeafe"
+                fill="#1e3a8a"
+                fillOpacity={0.45}
                 stroke="none"
                 name="Residual Interval"
               />
               <Line
                 type="monotone"
                 dataKey="observed_sales"
-                stroke="#16a34a"
+                stroke="#34d399"
                 strokeWidth={2}
                 dot={false}
                 name="Observed Sales"
@@ -210,7 +216,7 @@ export default function ForecastsPage() {
               <Line
                 type="monotone"
                 dataKey="predicted_units"
-                stroke="#2563eb"
+                stroke="#38bdf8"
                 strokeWidth={2.5}
                 name="Estimated Demand (Forecast)"
               />
@@ -219,7 +225,7 @@ export default function ForecastsPage() {
         </div>
       </div>
 
-      <ResearchDisclaimer />
+      <ResearchDisclaimer dark />
     </AppShell>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
+import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
 import { compareModels, getFeatureImportance } from "@/lib/api";
 
 export default function ResearchPage() {
@@ -56,10 +57,10 @@ export default function ResearchPage() {
       title="Research Evaluation: F2 vs F0+"
       subtitle="Rolling-origin cross-validation (7-day horizon, 4 folds) across signal tiers F0 through F3"
     >
-      <ResearchDisclaimer />
+      <ResearchDisclaimer dark />
 
       {loading || !data ? (
-        <div className="h-64 bg-slate-200 rounded-xl animate-pulse" />
+        <div className="h-64 bg-slate-900 border border-slate-800 rounded-xl animate-pulse" />
       ) : (
         <>
           {/* Primary Research Comparison Cards */}
@@ -67,29 +68,29 @@ export default function ResearchPage() {
             {data.f2_vs_f0_plus_summary.map((row: any) => (
               <div
                 key={row.model_name}
-                className="bg-white p-5 rounded-xl border border-slate-200 space-y-2"
+                className={`${INTEL_SURFACE.card} p-5 space-y-2`}
               >
-                <div className="text-xs font-semibold uppercase tracking-wider text-blue-600">
+                <div className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
                   Primary Comparison · {row.model_name.toUpperCase()} (F2 vs F0+)
                 </div>
                 <div className="grid grid-cols-3 gap-3 pt-1">
                   <div>
-                    <div className="text-xs text-slate-500">F0+ WAPE</div>
-                    <div className="text-xl font-bold text-slate-900">
+                    <div className="text-xs text-slate-400">F0+ WAPE</div>
+                    <div className="text-xl font-bold text-white">
                       {row.f0_plus_wape.toFixed(2)}%
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-500">F2 WAPE</div>
-                    <div className="text-xl font-bold text-slate-900">
+                    <div className="text-xs text-slate-400">F2 WAPE</div>
+                    <div className="text-xl font-bold text-white">
                       {row.f2_wape.toFixed(2)}%
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-500">Rel. Δ vs F0+</div>
+                    <div className="text-xs text-slate-400">Rel. Δ vs F0+</div>
                     <div
                       className={`text-xl font-bold ${
-                        (row.wape_delta_pct || 0) > 0 ? "text-emerald-600" : "text-amber-700"
+                        (row.wape_delta_pct || 0) > 0 ? "text-emerald-400" : "text-amber-400"
                       }`}
                     >
                       {row.wape_delta_pct !== null
@@ -98,7 +99,7 @@ export default function ResearchPage() {
                     </div>
                   </div>
                 </div>
-                <p className="text-xs text-slate-500 pt-1">
+                <p className="text-xs text-slate-400 pt-1">
                   Honest observation: On this synthetic dataset where the target is observed
                   (inventory-censored) sales, F0+ inventory features drive the primary WAPE gain
                   over F0, while F2 unmet-demand deltas are reported transparently as measured.
@@ -109,33 +110,33 @@ export default function ResearchPage() {
 
           {/* Charts */}
           <div className="grid lg:grid-cols-2 gap-6">
-            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-              <h2 className="font-semibold text-slate-900">WAPE (%) by Signal Tier (Lower is Better)</h2>
+            <div className={`${INTEL_SURFACE.card} p-5 space-y-3`}>
+              <h2 className="font-semibold text-white">WAPE (%) by Signal Tier (Lower is Better)</h2>
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={tierChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="tier" />
-                    <YAxis domain={[30, 45]} />
-                    <Tooltip />
-                    <Legend />
-                    <Bar dataKey="XGBoost" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="LightGBM" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={INTEL_CHART.grid} />
+                    <XAxis dataKey="tier" tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
+                    <YAxis domain={[30, 45]} tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
+                    <Tooltip contentStyle={INTEL_CHART.tooltipStyle} />
+                    <Legend wrapperStyle={{ color: "#cbd5e1", fontSize: "12px" }} />
+                    <Bar dataKey="XGBoost" fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="LightGBM" fill="#2dd4bf" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-              <h2 className="font-semibold text-slate-900">Top Feature Importance (LightGBM · F2)</h2>
+            <div className={`${INTEL_SURFACE.card} p-5 space-y-3`}>
+              <h2 className="font-semibold text-white">Top Feature Importance (LightGBM · F2)</h2>
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={featImp} layout="vertical" margin={{ left: 40 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis type="number" tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="feature" width={140} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="importance" fill="#6366f1" radius={[0, 4, 4, 0]} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={INTEL_CHART.grid} />
+                    <XAxis type="number" tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
+                    <YAxis type="category" dataKey="feature" width={140} tick={{ fontSize: 11, fill: INTEL_CHART.axis }} stroke={INTEL_CHART.grid} />
+                    <Tooltip contentStyle={INTEL_CHART.tooltipStyle} />
+                    <Bar dataKey="importance" fill="#60a5fa" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -143,9 +144,9 @@ export default function ResearchPage() {
           </div>
 
           {/* Full Experiment Table */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+          <div className={`${INTEL_SURFACE.card} overflow-x-auto`}>
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+              <thead className={INTEL_SURFACE.tableHead}>
                 <tr>
                   <th className="px-4 py-3">Tier</th>
                   <th className="px-4 py-3">Model</th>
@@ -156,18 +157,18 @@ export default function ResearchPage() {
                   <th className="px-4 py-3 text-right">Rel. Impr. vs F0+</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className={INTEL_SURFACE.tableRow}>
                 {data.experiments.map((e: any) => (
-                  <tr key={e.id}>
-                    <td className="px-4 py-2.5 font-semibold text-blue-700">{e.model_tier}</td>
-                    <td className="px-4 py-2.5 font-mono text-xs">{e.model_name}</td>
-                    <td className="px-4 py-2.5 text-right">{e.horizon_days}d</td>
-                    <td className="px-4 py-2.5 text-right font-semibold">{e.wape.toFixed(2)}%</td>
-                    <td className="px-4 py-2.5 text-right text-xs text-slate-500">
+                  <tr key={e.id} className="hover:bg-slate-800/40">
+                    <td className="px-4 py-2.5 font-semibold text-cyan-400">{e.model_tier}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-slate-200">{e.model_name}</td>
+                    <td className="px-4 py-2.5 text-right text-slate-300">{e.horizon_days}d</td>
+                    <td className="px-4 py-2.5 text-right font-semibold text-white">{e.wape.toFixed(2)}%</td>
+                    <td className="px-4 py-2.5 text-right text-xs text-slate-400">
                       {e.ci_lower !== null ? `[${e.ci_lower.toFixed(2)}, ${e.ci_upper.toFixed(2)}]` : "—"}
                     </td>
-                    <td className="px-4 py-2.5 text-right">{e.mase.toFixed(3)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono text-xs">
+                    <td className="px-4 py-2.5 text-right text-slate-300">{e.mase.toFixed(3)}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-xs text-slate-200">
                       {e.relative_wape_improvement !== null
                         ? `${e.relative_wape_improvement > 0 ? "+" : ""}${e.relative_wape_improvement.toFixed(2)}%`
                         : "—"}
@@ -180,20 +181,20 @@ export default function ResearchPage() {
 
           {/* Kaggle M5 Real-World Benchmark (F0 Only) */}
           {data.m5_experiments && data.m5_experiments.length > 0 && (
-            <div className="bg-white rounded-xl border border-emerald-200 overflow-x-auto">
-              <div className="px-5 py-4 bg-emerald-50/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="bg-slate-900 rounded-xl border border-emerald-500/30 overflow-x-auto">
+              <div className="px-5 py-4 bg-emerald-950/50 border-b border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-semibold text-slate-900">
+                  <h2 className="font-semibold text-white">
                     Real-World Benchmark: Kaggle M5 Retail Sales (F0 Only)
                   </h2>
-                  <p className="text-xs text-slate-600">{data.m5_note}</p>
+                  <p className="text-xs text-emerald-200/80">{data.m5_note}</p>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-semibold border border-emerald-300">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 text-xs font-semibold border border-emerald-500/40">
                   REAL M5 DATA (is_synthetic=false)
                 </span>
               </div>
               <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                <thead className={INTEL_SURFACE.tableHead}>
                   <tr>
                     <th className="px-4 py-3">Dataset</th>
                     <th className="px-4 py-3">Tier</th>
@@ -204,18 +205,18 @@ export default function ResearchPage() {
                     <th className="px-4 py-3 text-right">MASE</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className={INTEL_SURFACE.tableRow}>
                   {data.m5_experiments.map((e: any) => (
-                    <tr key={e.id}>
-                      <td className="px-4 py-2.5 text-xs font-medium text-emerald-800">Kaggle M5</td>
-                      <td className="px-4 py-2.5 font-semibold text-blue-700">{e.model_tier}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs">{e.model_name}</td>
-                      <td className="px-4 py-2.5 text-right">{e.n_series}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold">{e.wape.toFixed(2)}%</td>
-                      <td className="px-4 py-2.5 text-right text-xs text-slate-500">
+                    <tr key={e.id} className="hover:bg-slate-800/40">
+                      <td className="px-4 py-2.5 text-xs font-medium text-emerald-400">Kaggle M5</td>
+                      <td className="px-4 py-2.5 font-semibold text-cyan-400">{e.model_tier}</td>
+                      <td className="px-4 py-2.5 font-mono text-xs text-slate-200">{e.model_name}</td>
+                      <td className="px-4 py-2.5 text-right text-slate-300">{e.n_series}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-white">{e.wape.toFixed(2)}%</td>
+                      <td className="px-4 py-2.5 text-right text-xs text-slate-400">
                         {e.ci_lower !== null ? `[${e.ci_lower.toFixed(2)}, ${e.ci_upper.toFixed(2)}]` : "—"}
                       </td>
-                      <td className="px-4 py-2.5 text-right">{e.mase.toFixed(3)}</td>
+                      <td className="px-4 py-2.5 text-right text-slate-300">{e.mase.toFixed(3)}</td>
                     </tr>
                   ))}
                 </tbody>
