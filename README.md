@@ -28,10 +28,8 @@ docker compose exec backend python -m app.ml.pipeline
 - **Health Check:** http://localhost:8000/api/v1/health
 - **PostgreSQL + PostGIS:** `localhost:5432`
 
-## Demo Accounts (Password: `stockali123`)
-- **Administrator:** `admin1`
-- **Retailer:** `retailer1`
-- **Customer:** `customer1`
+## Demo Accounts (Local Development Only)
+Demo accounts (`admin1`, `retailer1`, `customer1`) are seeded only in local development by `python -m app.data.generator` using the password configured via `SEED_DEMO_PASSWORD` (see `.env.example`). Never reuse development credentials in shared or public environments.
 
 ## Testing
 ```bash

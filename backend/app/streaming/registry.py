@@ -167,7 +167,7 @@ def register_schemas(group_id: str = "stockali") -> dict[str, Any]:
     """Register all 6 STOCKALI JSON Schemas in Apicurio Registry v2 with BACKWARD compatibility."""
     base = settings.apicurio_registry_url.rstrip("/")
     results: dict[str, Any] = {}
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=2.0) as client:
         for artifact_id, schema in SCHEMAS.items():
             url = f"{base}/groups/{group_id}/artifacts"
             resp = client.post(
@@ -206,7 +206,7 @@ def fetch_schema(artifact_id: str, group_id: str = "stockali") -> dict[str, Any]
         return _SCHEMA_CACHE[artifact_id]
     base = settings.apicurio_registry_url.rstrip("/")
     url = f"{base}/groups/{group_id}/artifacts/{artifact_id}"
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=2.0) as client:
         resp = client.get(url)
         if resp.status_code == 404:
             register_schemas(group_id=group_id)

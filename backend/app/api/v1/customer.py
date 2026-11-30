@@ -820,7 +820,14 @@ async def cancel_restock_subscription(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rr = (await db.execute(select(RestockRequest).where(RestockRequest.id == req_id))).scalar_one_or_none()
+    rr = (
+        await db.execute(
+            select(RestockRequest).where(
+                RestockRequest.id == req_id,
+                RestockRequest.user_id == current_user.id,
+            )
+        )
+    ).scalar_one_or_none()
     if not rr:
         raise HTTPException(status_code=404, detail="Restock request not found")
     rr.status = "cancelled"

@@ -81,7 +81,16 @@ async def flush_outbox(session: AsyncSession, limit: int = 100) -> dict[str, int
     Publish pending/failed outbox events to Apache Kafka after Apicurio schema validation.
     Failed deliveries are retained with incremented retry_count and error details for recovery.
     """
+    import asyncio
+    import socket
+    from app.core.config import settings
     from app.streaming.pipeline import publish_events
+
+    host = settings.kafka_bootstrap_servers.split(",")[0].split(":")[0].strip()
+    try:
+        await asyncio.wait_for(asyncio.to_thread(socket.gethostbyname, host), timeout=0.5)
+    except Exception:
+        return {"attempted": 0, "published": 0, "failed": 0}
 
     stmt = (
         select(OutboxEvent)
@@ -118,6 +127,25 @@ async def flush_outbox(session: AsyncSession, limit: int = 100) -> dict[str, int
                 row.retry_count,
                 exc,
             )
+            # If the registry/broker is unreachable/offline, stop hammering it for the rest of this batch
+            err_lower = str(exc).lower()
+            if any(
+                k in err_lower
+                for k in (
+                    "resolve",
+                    "resolution",
+                    "temporary failure",
+                    "timeout",
+                    "transport",
+                    "connect",
+                    "broker",
+                    "offline",
+                    "name or service",
+                    "not known",
+                    "unreachable",
+                )
+            ):
+                break
 
     if rows:
         await session.commit()
@@ -126,8 +154,14 @@ async def flush_outbox(session: AsyncSession, limit: int = 100) -> dict[str, int
 
 async def try_flush_outbox_background() -> None:
     """Best-effort async outbox flush (never breaks API response if Kafka is offline)."""
+    import asyncio
+    import socket
+    from app.core.config import settings
+
     try:
+        host = settings.kafka_bootstrap_servers.split(",")[0].split(":")[0].strip()
+        await asyncio.wait_for(asyncio.to_thread(socket.gethostbyname, host), timeout=0.5)
         async with AsyncSessionLocal() as session:
-            await flush_outbox(session, limit=50)
+            await flush_outbox(session, limit=10)
     except Exception as exc:
         logger.debug("Background outbox flush skipped: %s", exc)

@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import require_roles
+from app.core.security import get_accessible_store_ids, require_roles, require_store_access
 from app.models import (
     CustomerEvent,
     Forecast,
@@ -30,12 +30,22 @@ async def get_dashboard_summary(
     store_id: uuid.UUID | None = None,
     category: str | None = None,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
     """Real database-backed KPIs for the Retailer Dashboard."""
-    sp_filter = [StoreProduct.store_id == store_id] if store_id else []
+    accessible = await get_accessible_store_ids(db, current_user)
+    if store_id:
+        await require_store_access(db, current_user, store_id)
+
+    sp_filter = []
     sale_filter_7d = [Sale.sale_date >= date.today() - timedelta(days=7)]
     sale_filter_1d = [Sale.sale_date >= date.today() - timedelta(days=2)]
+    if accessible is not None:
+        sp_filter.append(StoreProduct.store_id.in_(accessible))
+        sale_filter_7d.append(Sale.store_id.in_(accessible))
+        sale_filter_1d.append(Sale.store_id.in_(accessible))
     if store_id:
+        sp_filter.append(StoreProduct.store_id == store_id)
         sale_filter_7d.append(Sale.store_id == store_id)
         sale_filter_1d.append(Sale.store_id == store_id)
     if category:
@@ -99,6 +109,8 @@ async def get_dashboard_summary(
         CustomerEvent.is_bot_suspected.is_(False),
         CustomerEvent.event_type.in_(["oos_search", "notify_me", "unavailable_pickup"]),
     ]
+    if accessible is not None:
+        ev_filter.append(CustomerEvent.store_id.in_(accessible))
     if store_id:
         ev_filter.append(CustomerEvent.store_id == store_id)
     unmet_demand_signals_7d = (
@@ -106,6 +118,8 @@ async def get_dashboard_summary(
     ).scalar_one()
 
     forecast_filter = [Forecast.model_tier == "F2", Forecast.model_name == "lgbm"]
+    if accessible is not None:
+        forecast_filter.append(Forecast.store_id.in_(accessible))
     if store_id:
         forecast_filter.append(Forecast.store_id == store_id)
     forecast_7d_units = float(
@@ -118,6 +132,8 @@ async def get_dashboard_summary(
 
     # Daily observed sales trend (last 30 days)
     trend_filter = [Sale.sale_date >= date.today() - timedelta(days=30)]
+    if accessible is not None:
+        trend_filter.append(Sale.store_id.in_(accessible))
     if store_id:
         trend_filter.append(Sale.store_id == store_id)
     trend_rows = (
@@ -160,13 +176,19 @@ async def get_stockout_alerts(
     store_id: uuid.UUID | None = None,
     limit: int = Query(default=30, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
+    accessible = await get_accessible_store_ids(db, current_user)
+    if store_id:
+        await require_store_access(db, current_user, store_id)
     stmt = (
         select(StoreProduct, Store, Product)
         .join(Store, StoreProduct.store_id == Store.id)
         .join(Product, StoreProduct.product_id == Product.id)
         .where(StoreProduct.current_stock <= StoreProduct.reorder_point)
     )
+    if accessible is not None:
+        stmt = stmt.where(StoreProduct.store_id.in_(accessible))
     if store_id:
         stmt = stmt.where(StoreProduct.store_id == store_id)
     stmt = stmt.order_by(StoreProduct.current_stock.asc()).limit(limit)
@@ -202,12 +224,18 @@ async def get_replenishment_recommendations(
     store_id: uuid.UUID | None = None,
     only_reorder: bool = False,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
+    accessible = await get_accessible_store_ids(db, current_user)
+    if store_id:
+        await require_store_access(db, current_user, store_id)
     stmt = (
         select(ReplenishmentRecommendation, Store, Product)
         .join(Store, ReplenishmentRecommendation.store_id == Store.id)
         .join(Product, ReplenishmentRecommendation.product_id == Product.id)
     )
+    if accessible is not None:
+        stmt = stmt.where(ReplenishmentRecommendation.store_id.in_(accessible))
     if store_id:
         stmt = stmt.where(ReplenishmentRecommendation.store_id == store_id)
     if only_reorder:

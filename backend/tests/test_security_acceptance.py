@@ -246,11 +246,37 @@ async def test_security_phase1_multitenant_staff_reservations_and_suspended_stor
         r1_hdr = {"Authorization": f"Bearer {r1_login.json()['access_token']}"}
 
         r2_name = f"sec_ret_{uuid.uuid4().hex[:8]}"
-        await client.post("/api/v1/auth/register", json={"username": r2_name, "password": "StrongPassword123!", "role": "retailer"})
+        r2_reg = await client.post("/api/v1/auth/register", json={"username": r2_name, "password": "StrongPassword123!", "role": "retailer"})
+        assert r2_reg.status_code == 201
+        assert r2_reg.json()["role"] == "customer"
+        assert r2_reg.json()["retailer_status"] == "pending"
+        r2_id = r2_reg.json()["id"]
+
+        r2_login = await client.post("/api/v1/auth/login", data={"username": r2_name, "password": "StrongPassword123!"})
+        r2_hdr_pending = {"Authorization": f"Bearer {r2_login.json()['access_token']}"}
+        # Pending retailer cannot create a store before admin approval
+        assert (
+            await client.post(
+                "/api/v1/retailer/stores",
+                json={"name": f"Blocked Store {r2_name}", "region": "South", "address": "100 Test Road"},
+                headers=r2_hdr_pending,
+            )
+        ).status_code == 403
+
+        a_login = await client.post("/api/v1/auth/login", data={"username": "admin1", "password": "stockali123"})
+        a_hdr = {"Authorization": f"Bearer {a_login.json()['access_token']}"}
+        assert (
+            await client.post(
+                f"/api/v1/admin/retailers/{r2_id}/review",
+                json={"decision": "approved", "note": "Verified in security test"},
+                headers=a_hdr,
+            )
+        ).status_code == 200
+
         r2_login = await client.post("/api/v1/auth/login", data={"username": r2_name, "password": "StrongPassword123!"})
         r2_hdr = {"Authorization": f"Bearer {r2_login.json()['access_token']}"}
 
-        # Retailer2 creates their own store
+        # Approved Retailer2 creates their own store
         st2_resp = await client.post(
             "/api/v1/retailer/stores",
             json={"name": f"Isolated Store {r2_name}", "region": "South", "address": "100 Test Road"},
@@ -283,9 +309,9 @@ async def test_security_phase1_multitenant_staff_reservations_and_suspended_stor
             )
         ).status_code == 403
 
-        # Staff permission enforcement: register user with 0 owned stores, invite to sid2 with only ["pickups"] permission
+        # Staff permission enforcement: register user as customer, invite to sid2 with only ["pickups"] permission
         staff_name = f"sec_staff_{uuid.uuid4().hex[:8]}"
-        reg_s = await client.post("/api/v1/auth/register", json={"username": staff_name, "password": "StrongPassword123!", "role": "retailer"})
+        reg_s = await client.post("/api/v1/auth/register", json={"username": staff_name, "password": "StrongPassword123!", "role": "customer"})
         assert reg_s.status_code == 201
         inv = await client.post(
             "/api/v1/retailer/staff",

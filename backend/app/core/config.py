@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     secret_key: str = ""
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
+    jwt_issuer: str = "stockali-api"
+    jwt_audience: str = "stockali-client"
 
     # App
     environment: str = "development"

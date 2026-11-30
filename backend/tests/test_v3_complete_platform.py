@@ -292,7 +292,7 @@ async def test_phase3_retailer_batches_thresholds_trends_and_bulk():
         perf = await client.get("/api/v1/retailer/performance", headers=r_hdr)
         assert perf.status_code == 200 and "avg_prep_minutes" in perf.json()
 
-        dash = await client.get("/api/v1/analytics/dashboard", params={"category": "Groceries"})
+        dash = await client.get("/api/v1/analytics/dashboard", params={"category": "Groceries"}, headers=r_hdr)
         assert dash.status_code == 200
 
         # 4. Bulk catalog update (B2B-C-13)

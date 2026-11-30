@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import require_roles
+from app.core.security import get_accessible_store_ids, require_roles, require_store_access
 from app.ml.pipeline import run_ml_pipeline
 from app.models import Forecast, ModelExperiment, User
 from app.schemas.forecast import (
@@ -28,14 +28,16 @@ async def generate_forecasts(
 ):
     """
     Trigger the ML pipeline (rolling-origin CV across F0–F3, 7-day forecast generation,
-    and replenishment recommendations).
+    and replenishment recommendations), scoped to the caller's accessible stores.
     """
     req = payload or ForecastGenerateRequest()
+    accessible = await get_accessible_store_ids(db, current_user)
     result = await run_ml_pipeline(
         db,
         tiers=list(req.tiers),
         horizon_days=req.horizon_days,
         run_evaluation=req.run_evaluation,
+        store_ids=accessible,
     )
     return {
         **result,
@@ -51,7 +53,9 @@ async def get_store_forecasts(
     model_tier: str | None = Query(default=None, pattern="^(F0|F0\\+|F1|F2|F3)$"),
     model_name: str | None = None,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
+    await require_store_access(db, current_user, store_id)
     stmt = select(Forecast).where(Forecast.store_id == store_id)
     if product_id:
         stmt = stmt.where(Forecast.product_id == product_id)
@@ -69,8 +73,12 @@ async def get_product_forecasts(
     product_id: uuid.UUID,
     model_tier: str | None = Query(default=None, pattern="^(F0|F0\\+|F1|F2|F3)$"),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
+    accessible = await get_accessible_store_ids(db, current_user)
     stmt = select(Forecast).where(Forecast.product_id == product_id)
+    if accessible is not None:
+        stmt = stmt.where(Forecast.store_id.in_(accessible))
     if model_tier:
         stmt = stmt.where(Forecast.model_tier == model_tier)
     stmt = stmt.order_by(Forecast.forecast_date.asc()).limit(500)
@@ -145,15 +153,24 @@ async def compare_tiers(db: AsyncSession = Depends(get_db)):
     f2_vs_f0_plus = []
     for mname in ("xgboost", "lgbm"):
         f0p = next(
-            (e for e in synthetic_experiments if e.model_name == mname and e.model_tier == "F0+"),
+            (
+                e for e in synthetic_experiments
+                if e.model_name == mname and e.model_tier == "F0+" and e.wape is not None and e.evaluation_status == "valid"
+            ),
             None,
         )
         f2 = next(
-            (e for e in synthetic_experiments if e.model_name == mname and e.model_tier == "F2"),
+            (
+                e for e in synthetic_experiments
+                if e.model_name == mname and e.model_tier == "F2" and e.wape is not None and e.evaluation_status == "valid"
+            ),
             None,
         )
         f3 = next(
-            (e for e in synthetic_experiments if e.model_name == mname and e.model_tier == "F3"),
+            (
+                e for e in synthetic_experiments
+                if e.model_name == mname and e.model_tier == "F3" and e.wape is not None and e.evaluation_status == "valid"
+            ),
             None,
         )
         if f0p and f2:

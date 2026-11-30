@@ -60,11 +60,18 @@ async def test_products_inventory_and_signals():
         stores_resp = await client.get("/api/v1/stores")
         store_id = stores_resp.json()[0]["id"]
 
-        inv_resp = await client.get(f"/api/v1/inventory/{store_id}")
+        # Unauthenticated private inventory & signal summary must be rejected (401)
+        assert (await client.get(f"/api/v1/inventory/{store_id}")).status_code == 401
+        assert (await client.get("/api/v1/signals/summary")).status_code == 401
+
+        admin_token = await _login(client, "admin1")
+        hdr = {"Authorization": f"Bearer {admin_token}"}
+
+        inv_resp = await client.get(f"/api/v1/inventory/{store_id}", headers=hdr)
         assert inv_resp.status_code == 200
         assert len(inv_resp.json()) >= 10
 
-        sig_resp = await client.get("/api/v1/signals/summary")
+        sig_resp = await client.get("/api/v1/signals/summary", headers=hdr)
         assert sig_resp.status_code == 200
         assert "[SYNTHETIC]" in sig_resp.json()["data_note"]
 
@@ -75,12 +82,18 @@ async def test_rbac_enforcement_and_dashboard():
         cust_token = await _login(client, "customer1")
         admin_token = await _login(client, "admin1")
 
-        # Customer cannot access admin overview
+        # Customer cannot access admin overview or retailer dashboard
         r_forbidden = await client.get(
             "/api/v1/analytics/admin/overview",
             headers={"Authorization": f"Bearer {cust_token}"},
         )
         assert r_forbidden.status_code == 403
+        assert (
+            await client.get(
+                "/api/v1/analytics/dashboard",
+                headers={"Authorization": f"Bearer {cust_token}"},
+            )
+        ).status_code == 403
 
         # Admin can access admin overview
         r_admin = await client.get(
@@ -90,8 +103,11 @@ async def test_rbac_enforcement_and_dashboard():
         assert r_admin.status_code == 200
         assert r_admin.json()["data_quality"]["all_synthetic_mode"] is True
 
-        # Dashboard returns real DB KPIs
-        r_dash = await client.get("/api/v1/analytics/dashboard")
+        # Dashboard returns real DB KPIs for authorized admin/retailer
+        r_dash = await client.get(
+            "/api/v1/analytics/dashboard",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
         assert r_dash.status_code == 200
         kpis = r_dash.json()["kpis"]
         assert kpis["total_products"] >= 10

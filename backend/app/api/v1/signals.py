@@ -7,7 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_current_user_optional, require_roles
+from app.core.security import (
+    get_accessible_store_ids,
+    get_current_user,
+    get_current_user_optional,
+    require_roles,
+    require_store_access,
+)
 from app.models import CustomerEvent, Product, RestockRequest, Store, User
 from app.schemas.sales import (
     CustomerEventCreate,
@@ -30,9 +36,15 @@ async def record_customer_event(
 ):
     """
     Record a customer interaction event (view, search, oos_search, notify_me, unavailable_pickup).
-    Deduplicates identical (session_id, product_id, event_type, event_date) events and
-    atomically enqueues an outbox event for Kafka + Apicurio streaming.
+    Public discovery events (view, search, oos_search) allow anonymous sessions;
+    protected customer actions (notify_me, unavailable_pickup) require authentication.
     """
+    if payload.event_type in ("notify_me", "unavailable_pickup") and current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required for protected customer signal events",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     ev_date = payload.event_date or date.today()
     existing = (
         await db.execute(
@@ -66,7 +78,7 @@ async def record_customer_event(
         event_date=ev_date,
         is_bot_suspected=sess_count >= 25,
         is_deduplicated=True,
-        is_synthetic=True,
+        is_synthetic=False,
     )
     db.add(ev)
     await db.flush()
@@ -139,9 +151,9 @@ async def create_restock_request(
     payload: RestockRequestCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User | None = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
-    """Submit a customer notify-me / restock request and atomically enqueue outbox event."""
+    """Submit an authenticated customer notify-me / restock request and atomically enqueue outbox event."""
     store = (await db.execute(select(Store).where(Store.id == payload.store_id))).scalar_one_or_none()
     prod = (await db.execute(select(Product).where(Product.id == payload.product_id))).scalar_one_or_none()
     if not store or not prod:
@@ -150,10 +162,10 @@ async def create_restock_request(
     req = RestockRequest(
         store_id=payload.store_id,
         product_id=payload.product_id,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         session_id=payload.session_id or f"web_{uuid.uuid4().hex[:12]}",
         status="open",
-        is_synthetic=True,
+        is_synthetic=False,
     )
     db.add(req)
 
@@ -161,13 +173,13 @@ async def create_restock_request(
     ev = CustomerEvent(
         store_id=payload.store_id,
         product_id=payload.product_id,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         session_id=req.session_id or "web_session",
         event_type="notify_me",
         event_date=date.today(),
         is_bot_suspected=False,
         is_deduplicated=True,
-        is_synthetic=True,
+        is_synthetic=False,
     )
     db.add(ev)
     await db.flush()
@@ -203,14 +215,19 @@ async def list_restock_requests(
     store_id: uuid.UUID | None = None,
     status_filter: str = Query(default="open", pattern="^(open|fulfilled|cancelled)$"),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("retailer", "admin")),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
+    accessible = await get_accessible_store_ids(db, current_user)
+    if store_id:
+        await require_store_access(db, current_user, store_id)
     stmt = (
         select(RestockRequest, Store, Product)
         .join(Store, RestockRequest.store_id == Store.id)
         .join(Product, RestockRequest.product_id == Product.id)
         .where(RestockRequest.status == status_filter)
     )
+    if accessible is not None:
+        stmt = stmt.where(RestockRequest.store_id.in_(accessible))
     if store_id:
         stmt = stmt.where(RestockRequest.store_id == store_id)
     stmt = stmt.order_by(RestockRequest.created_at.desc()).limit(100)
@@ -230,10 +247,16 @@ async def get_signals_summary(
     store_id: uuid.UUID | None = None,
     days: int = Query(default=30, ge=1, le=180),
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
 ):
     """Daily aggregated customer demand signals (bot-filtered) + top unmet-demand products."""
+    accessible = await get_accessible_store_ids(db, current_user)
+    if store_id:
+        await require_store_access(db, current_user, store_id)
     cutoff = date.today() - timedelta(days=days)
     base_filter = [CustomerEvent.event_date >= cutoff, CustomerEvent.is_bot_suspected.is_(False)]
+    if accessible is not None:
+        base_filter.append(CustomerEvent.store_id.in_(accessible))
     if store_id:
         base_filter.append(CustomerEvent.store_id == store_id)
 
@@ -286,11 +309,12 @@ async def get_signals_summary(
     )
     top_rows = (await db.execute(top_q)).all()
 
-    bot_q = await db.execute(
-        select(func.count(CustomerEvent.id)).where(
-            CustomerEvent.event_date >= cutoff, CustomerEvent.is_bot_suspected.is_(True)
-        )
-    )
+    bot_filter = [CustomerEvent.event_date >= cutoff, CustomerEvent.is_bot_suspected.is_(True)]
+    if accessible is not None:
+        bot_filter.append(CustomerEvent.store_id.in_(accessible))
+    if store_id:
+        bot_filter.append(CustomerEvent.store_id == store_id)
+    bot_q = await db.execute(select(func.count(CustomerEvent.id)).where(*bot_filter))
 
     return {
         "days": days,

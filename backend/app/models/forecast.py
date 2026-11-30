@@ -41,10 +41,13 @@ class Forecast(Base):
     model_tier: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
     model_name: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     forecast_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    forecast_origin: Mapped[date | None] = mapped_column(Date, nullable=True)
     horizon_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     predicted_units: Mapped[float] = mapped_column(Float, nullable=False)
     confidence_lower: Mapped[float | None] = mapped_column(Float, nullable=True)
     confidence_upper: Mapped[float | None] = mapped_column(Float, nullable=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -71,12 +74,15 @@ class ReplenishmentRecommendation(Base):
     current_stock: Mapped[int] = mapped_column(Integer, nullable=False)
     pending_orders: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False)
-    forecast_demand_lead_time: Mapped[float] = mapped_column(Float, nullable=False)
+    forecast_demand_lead_time: Mapped[float | None] = mapped_column(Float, nullable=True)
     safety_stock: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     suggested_reorder_qty: Mapped[int] = mapped_column(Integer, nullable=False)
     days_of_stock_remaining: Mapped[float | None] = mapped_column(Float, nullable=True)
     risk_level: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    forecast_status: Mapped[str] = mapped_column(String(32), nullable=False, default="available")
+    unavailable_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -92,12 +98,16 @@ class ModelExperiment(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    store_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stores.id", ondelete="CASCADE"), nullable=True
+    )
     experiment_name: Mapped[str] = mapped_column(String(128), nullable=False)
     model_tier: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
     model_name: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     horizon_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
-    wape: Mapped[float] = mapped_column(Float, nullable=False)
-    mase: Mapped[float] = mapped_column(Float, nullable=False)
+    wape: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mase: Mapped[float | None] = mapped_column(Float, nullable=True)
     relative_wape_improvement: Mapped[float | None] = mapped_column(Float, nullable=True)
     ci_lower: Mapped[float | None] = mapped_column(Float, nullable=True)
     ci_upper: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -107,6 +117,9 @@ class ModelExperiment(Base):
     n_folds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     feature_importance_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_distribution_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dataset_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    feature_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    evaluation_status: Mapped[str] = mapped_column(String(32), nullable=False, default="valid")
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     evaluated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

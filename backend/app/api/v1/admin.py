@@ -29,6 +29,73 @@ class VerificationReviewBody(BaseModel):
     note: str = "Reviewed by STOCKALI Admin"
 
 
+class RetailerOnboardingReviewBody(BaseModel):
+    decision: str  # approved | rejected
+    note: str = "Reviewed by STOCKALI Admin"
+
+
+@router.get("/retailers/pending")
+async def list_retailer_onboarding_requests(
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(User).where(User.retailer_status.is_not(None)).order_by(User.created_at.desc())
+        )
+    ).scalars().all()
+    return [
+        {
+            "user_id": str(u.id),
+            "username": u.username,
+            "role": u.role,
+            "retailer_status": u.retailer_status,
+            "created_at": u.created_at.isoformat(),
+        }
+        for u in rows
+    ]
+
+
+@router.post("/retailers/{user_id}/review")
+async def review_retailer_onboarding(
+    user_id: uuid.UUID,
+    body: RetailerOnboardingReviewBody,
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    if body.decision not in ("approved", "rejected"):
+        raise HTTPException(status_code=400, detail="Invalid decision; must be 'approved' or 'rejected'")
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target.role == "admin":
+        raise HTTPException(status_code=400, detail="Cannot modify administrator role via retailer onboarding")
+
+    target.retailer_status = body.decision
+    if body.decision == "approved":
+        target.role = "retailer"
+    elif target.role == "retailer":
+        target.role = "customer"
+
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action=f"retailer_onboarding_{body.decision}",
+            target_type="user",
+            target_id=str(user_id),
+            details_json=json.dumps({"username": target.username, "note": body.note}),
+        )
+    )
+    await db.commit()
+    return {
+        "user_id": str(target.id),
+        "username": target.username,
+        "role": target.role,
+        "retailer_status": target.retailer_status,
+    }
+
+
 class SupportCreateBody(BaseModel):
     target_type: str = "general"
     target_id: str | None = None

@@ -30,10 +30,13 @@ class ForecastResponse(BaseModel):
     model_tier: str
     model_name: str
     forecast_date: date
+    forecast_origin: date | None = None
     horizon_days: int
     predicted_units: float  # Estimated demand, separate from observed sales
     confidence_lower: float | None = None
     confidence_upper: float | None = None
+    run_id: uuid.UUID | None = None
+    model_version: str | None = None
     is_synthetic: bool = True
     created_at: datetime
     data_note: str = "[SYNTHETIC] Estimated demand forecast."
@@ -51,12 +54,15 @@ class ReplenishmentResponse(BaseModel):
     current_stock: int
     pending_orders: int
     lead_time_days: int
-    forecast_demand_lead_time: float
+    forecast_demand_lead_time: float | None = None
     safety_stock: float
     suggested_reorder_qty: int
     days_of_stock_remaining: float | None = None
     risk_level: str
     explanation: str
+    run_id: uuid.UUID | None = None
+    forecast_status: str = "available"
+    unavailable_reason: str | None = None
     is_synthetic: bool = True
     created_at: datetime
     data_note: str = "[SYNTHETIC]"
@@ -66,12 +72,14 @@ class ModelExperimentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    run_id: uuid.UUID | None = None
+    store_id: uuid.UUID | None = None
     experiment_name: str
     model_tier: str
     model_name: str
     horizon_days: int
-    wape: float
-    mase: float
+    wape: float | None = None
+    mase: float | None = None
     relative_wape_improvement: float | None = None
     ci_lower: float | None = None
     ci_upper: float | None = None
@@ -81,6 +89,9 @@ class ModelExperimentResponse(BaseModel):
     n_folds: int
     feature_importance_json: str | None = None
     error_distribution_json: str | None = None
+    dataset_version: str | None = None
+    feature_version: str | None = None
+    evaluation_status: str = "valid"
     is_synthetic: bool = True
     evaluated_at: datetime
     disclaimer: str = RESEARCH_DISCLAIMER

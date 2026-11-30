@@ -256,6 +256,8 @@ async def invite_store_staff(
 ):
     await require_store_access(db, current_user, body.store_id)
     matched_user = (await db.execute(select(User).where(User.username == body.staff_email))).scalar_one_or_none()
+    if matched_user and matched_user.role == "customer" and matched_user.retailer_status is None:
+        matched_user.role = "staff"
     st_row = StoreStaff(
         store_id=body.store_id,
         user_id=matched_user.id if matched_user else None,

@@ -12,6 +12,7 @@ from app.core.security import (
     create_access_token,
     get_current_user,
     hash_password,
+    needs_password_rehash,
     verify_password,
 )
 from app.models.user import User
@@ -29,12 +30,16 @@ async def login(
     result = await db.execute(select(User).where(User.username == form_data.username))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    if not user or not getattr(user, "is_active", True) or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if needs_password_rehash(user.hashed_password):
+        user.hashed_password = hash_password(form_data.password)
+        await db.commit()
 
     access_token = create_access_token(
         data={"sub": user.username, "role": user.role},
@@ -44,6 +49,7 @@ async def login(
         access_token=access_token,
         token_type="bearer",
         role=user.role,
+        retailer_status=user.retailer_status,
         username=user.username,
         user_id=user.id,
     )
@@ -54,7 +60,7 @@ async def register(
     payload: UserCreate,
     db: AsyncSession = Depends(get_db),
 ):
-    """Register a new customer or retailer user (admin self-registration is forbidden)."""
+    """Register a new customer or pending retailer applicant (privileged roles cannot be self-assigned)."""
     if payload.role == "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -64,10 +70,15 @@ async def register(
     if result.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Username already exists")
 
+    # Retailer applicants start with customer privileges and retailer_status='pending' until Admin approval.
+    assigned_role = "customer"
+    retailer_status = "pending" if payload.role == "retailer" else None
+
     user = User(
         username=payload.username,
         hashed_password=hash_password(payload.password),
-        role=payload.role,
+        role=assigned_role,
+        retailer_status=retailer_status,
     )
     db.add(user)
     await db.commit()

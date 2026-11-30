@@ -150,7 +150,7 @@ def build_features_for_series(df: pd.DataFrame) -> pd.DataFrame:
     out["price"] = out["price"].astype(float)
     out["is_promo"] = out["is_promo"].astype(float)
     out["day_of_week"] = dt.dt.dayofweek.astype(float)
-    out["is_weekend"] = (dt.dt.dayofweek >= 4).astype(float)
+    out["is_weekend"] = (dt.dt.dayofweek >= 5).astype(float)  # Saturday=5, Sunday=6
     out["month"] = dt.dt.month.astype(float)
 
     # ── F0+: Inventory availability (strictly lagged) ────────────────────────

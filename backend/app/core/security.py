@@ -1,4 +1,6 @@
 """Security helpers: password hashing, JWT tokens, and RBAC dependencies."""
+import base64
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -14,34 +16,74 @@ from app.core.database import get_db
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
+_SHA256_BCRYPT_PREFIX = "$sha256-bcrypt$"
+
+
+def _prehash_sha256(plain: str) -> bytes:
+    """Pre-hash arbitrary-length UTF-8 passwords to 44 ASCII bytes so bcrypt never truncates."""
+    return base64.b64encode(hashlib.sha256(plain.encode("utf-8")).digest())
+
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8")[:72], hashed.encode("utf-8"))
+    if hashed.startswith(_SHA256_BCRYPT_PREFIX):
+        raw_hash = hashed[len(_SHA256_BCRYPT_PREFIX):].encode("utf-8")
+        return bcrypt.checkpw(_prehash_sha256(plain), raw_hash)
+    # Legacy bcrypt compatibility (reject >72-byte passwords rather than silently truncating)
+    raw_plain = plain.encode("utf-8")
+    if len(raw_plain) > 72:
+        return False
+    return bcrypt.checkpw(raw_plain, hashed.encode("utf-8"))
 
 
 def hash_password(plain: str) -> str:
     salt = bcrypt.gensalt()
-    return bcrypt.hashpw(plain.encode("utf-8")[:72], salt).decode("utf-8")
+    digest = _prehash_sha256(plain)
+    return _SHA256_BCRYPT_PREFIX + bcrypt.hashpw(digest, salt).decode("utf-8")
+
+
+def needs_password_rehash(hashed: str) -> bool:
+    return not hashed.startswith(_SHA256_BCRYPT_PREFIX)
+
+
+def _require_signing_key() -> str:
+    key = (settings.secret_key or "").strip()
+    if not key:
+        raise RuntimeError("SECRET_KEY environment variable is not configured.")
+    if settings.environment.lower() == "production" and key.startswith("change_this"):
+        raise RuntimeError("Placeholder SECRET_KEY is not allowed in production.")
+    return key
 
 
 def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
+    now = datetime.now(timezone.utc)
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
+    expire = now + (
         expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     )
-    to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
+    to_encode.update({
+        "exp": expire,
+        "iat": now,
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+    })
+    return jwt.encode(to_encode, _require_signing_key(), algorithm=settings.algorithm)
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    return jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+    return jwt.decode(
+        token,
+        _require_signing_key(),
+        algorithms=[settings.algorithm],
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
+    )
 
 
 async def get_current_user_optional(
     token: str | None = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return User if valid Bearer token is provided, else None."""
+    """Return active User if valid Bearer token is provided, else None."""
     if not token:
         return None
     from app.models.user import User
@@ -55,7 +97,10 @@ async def get_current_user_optional(
         return None
 
     result = await db.execute(select(User).where(User.username == username))
-    return result.scalar_one_or_none()
+    user = result.scalar_one_or_none()
+    if user is not None and not getattr(user, "is_active", True):
+        return None
+    return user
 
 
 async def get_current_user(

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import require_roles
+from app.core.security import get_accessible_store_ids, require_roles
 from app.models import CustomerEvent, Product, RestockRequest, Sale, Store, StoreProduct, User
 
 router = APIRouter()
@@ -22,20 +22,22 @@ async def get_abc_xyz_segmentation(
     db: AsyncSession = Depends(get_db),
 ):
     """Compute real ABC (revenue Pareto) and XYZ (demand CV) segmentation from historical sales."""
-    rows = (
-        await db.execute(
-            select(
-                Product.id,
-                Product.name,
-                Product.category,
-                Sale.sale_date,
-                func.sum(Sale.units_sold).label("units"),
-                func.sum(Sale.revenue).label("rev"),
-            )
-            .join(Sale, Sale.product_id == Product.id)
-            .group_by(Product.id, Product.name, Product.category, Sale.sale_date)
+    accessible = await get_accessible_store_ids(db, current_user)
+    stmt = (
+        select(
+            Product.id,
+            Product.name,
+            Product.category,
+            Sale.sale_date,
+            func.sum(Sale.units_sold).label("units"),
+            func.sum(Sale.revenue).label("rev"),
         )
-    ).all()
+        .join(Sale, Sale.product_id == Product.id)
+    )
+    if accessible is not None:
+        stmt = stmt.where(Sale.store_id.in_(accessible))
+    stmt = stmt.group_by(Product.id, Product.name, Product.category, Sale.sale_date)
+    rows = (await db.execute(stmt)).all()
     if not rows:
         return {"items": [], "matrix_counts": {}}
 
@@ -86,36 +88,29 @@ async def get_inventory_health_and_lost_demand(
     db: AsyncSession = Depends(get_db),
 ):
     """Store benchmarking, inventory turnover proxy, slow-movers, and lost-demand estimates."""
-    sp_rows = (
-        await db.execute(
-            select(Store.id, Store.name, Product.id, Product.name, Product.unit_price, StoreProduct.current_stock, StoreProduct.reorder_point)
-            .join(StoreProduct, StoreProduct.store_id == Store.id)
-            .join(Product, StoreProduct.product_id == Product.id)
-        )
-    ).all()
-    sales_rows = (
-        await db.execute(
-            select(Sale.store_id, Sale.product_id, func.sum(Sale.units_sold), func.sum(Sale.revenue))
-            .group_by(Sale.store_id, Sale.product_id)
-        )
-    ).all()
+    accessible = await get_accessible_store_ids(db, current_user)
+    sp_stmt = (
+        select(Store.id, Store.name, Product.id, Product.name, Product.unit_price, StoreProduct.current_stock, StoreProduct.reorder_point)
+        .join(StoreProduct, StoreProduct.store_id == Store.id)
+        .join(Product, StoreProduct.product_id == Product.id)
+    )
+    sales_stmt = select(Sale.store_id, Sale.product_id, func.sum(Sale.units_sold), func.sum(Sale.revenue)).group_by(Sale.store_id, Sale.product_id)
+    oos_stmt = select(CustomerEvent.store_id, CustomerEvent.product_id, func.count(CustomerEvent.id)).where(CustomerEvent.event_type == "oos_search").group_by(CustomerEvent.store_id, CustomerEvent.product_id)
+    rr_stmt = select(RestockRequest.store_id, RestockRequest.product_id, func.count(RestockRequest.id)).group_by(RestockRequest.store_id, RestockRequest.product_id)
+    if accessible is not None:
+        sp_stmt = sp_stmt.where(Store.id.in_(accessible))
+        sales_stmt = sales_stmt.where(Sale.store_id.in_(accessible))
+        oos_stmt = oos_stmt.where(CustomerEvent.store_id.in_(accessible))
+        rr_stmt = rr_stmt.where(RestockRequest.store_id.in_(accessible))
+
+    sp_rows = (await db.execute(sp_stmt)).all()
+    sales_rows = (await db.execute(sales_stmt)).all()
     sales_map = {(r[0], r[1]): (int(r[2]), float(r[3])) for r in sales_rows}
 
-    oos_rows = (
-        await db.execute(
-            select(CustomerEvent.store_id, CustomerEvent.product_id, func.count(CustomerEvent.id))
-            .where(CustomerEvent.event_type == "oos_search")
-            .group_by(CustomerEvent.store_id, CustomerEvent.product_id)
-        )
-    ).all()
+    oos_rows = (await db.execute(oos_stmt)).all()
     oos_map = {(r[0], r[1]): int(r[2]) for r in oos_rows}
 
-    rr_rows = (
-        await db.execute(
-            select(RestockRequest.store_id, RestockRequest.product_id, func.count(RestockRequest.id))
-            .group_by(RestockRequest.store_id, RestockRequest.product_id)
-        )
-    ).all()
+    rr_rows = (await db.execute(rr_stmt)).all()
     rr_map = {(r[0], r[1]): int(r[2]) for r in rr_rows}
 
     store_bench: dict[str, dict] = {}
@@ -161,21 +156,23 @@ async def detect_inventory_anomalies(
     db: AsyncSession = Depends(get_db),
 ):
     """Detect zero-stock high-demand mismatches and stale inventory anomalies."""
+    accessible = await get_accessible_store_ids(db, current_user)
     stale_cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
-    rows = (
-        await db.execute(
-            select(StoreProduct, Store, Product)
-            .join(Store, StoreProduct.store_id == Store.id)
-            .join(Product, StoreProduct.product_id == Product.id)
-        )
-    ).all()
-    oos_rows = (
-        await db.execute(
-            select(CustomerEvent.store_id, CustomerEvent.product_id, func.count(CustomerEvent.id))
-            .where(CustomerEvent.event_type == "oos_search")
-            .group_by(CustomerEvent.store_id, CustomerEvent.product_id)
-        )
-    ).all()
+    sp_stmt = (
+        select(StoreProduct, Store, Product)
+        .join(Store, StoreProduct.store_id == Store.id)
+        .join(Product, StoreProduct.product_id == Product.id)
+    )
+    oos_stmt = (
+        select(CustomerEvent.store_id, CustomerEvent.product_id, func.count(CustomerEvent.id))
+        .where(CustomerEvent.event_type == "oos_search")
+        .group_by(CustomerEvent.store_id, CustomerEvent.product_id)
+    )
+    if accessible is not None:
+        sp_stmt = sp_stmt.where(Store.id.in_(accessible))
+        oos_stmt = oos_stmt.where(CustomerEvent.store_id.in_(accessible))
+    rows = (await db.execute(sp_stmt)).all()
+    oos_rows = (await db.execute(oos_stmt)).all()
     oos_map = {(r[0], r[1]): int(r[2]) for r in oos_rows}
 
     anomalies = []
@@ -212,18 +209,24 @@ async def get_eda_summary(
     """Real SQL EDA summary separating observed sales from customer intent signals."""
     from app.models.platform_v3 import PickupRequest
 
-    total_sales_rows = (await db.execute(select(func.count(Sale.id)))).scalar_one()
-    zero_sales_rows = (await db.execute(select(func.count(Sale.id)).where(Sale.units_sold == 0))).scalar_one()
-    total_units = float((await db.execute(select(func.coalesce(func.sum(Sale.units_sold), 0)))).scalar_one())
+    accessible = await get_accessible_store_ids(db, current_user)
+    sale_f = [Sale.store_id.in_(accessible)] if accessible is not None else []
+    ev_f = [CustomerEvent.store_id.in_(accessible)] if accessible is not None else []
+    rr_f = [RestockRequest.store_id.in_(accessible)] if accessible is not None else []
+    pk_f = [PickupRequest.store_id.in_(accessible)] if accessible is not None else []
+
+    total_sales_rows = (await db.execute(select(func.count(Sale.id)).where(*sale_f))).scalar_one()
+    zero_sales_rows = (await db.execute(select(func.count(Sale.id)).where(*sale_f, Sale.units_sold == 0))).scalar_one()
+    total_units = float((await db.execute(select(func.coalesce(func.sum(Sale.units_sold), 0)).where(*sale_f))).scalar_one())
 
     ev_counts_rows = (
-        await db.execute(select(CustomerEvent.event_type, func.count(CustomerEvent.id)).group_by(CustomerEvent.event_type))
+        await db.execute(select(CustomerEvent.event_type, func.count(CustomerEvent.id)).where(*ev_f).group_by(CustomerEvent.event_type))
     ).all()
     ev_counts = {str(k): int(v) for k, v in ev_counts_rows}
-    restock_reqs = (await db.execute(select(func.count(RestockRequest.id)))).scalar_one()
-    total_pickups = (await db.execute(select(func.count(PickupRequest.id)))).scalar_one()
+    restock_reqs = (await db.execute(select(func.count(RestockRequest.id)).where(*rr_f))).scalar_one()
+    total_pickups = (await db.execute(select(func.count(PickupRequest.id)).where(*pk_f))).scalar_one()
     collected_pickups = (
-        await db.execute(select(func.count(PickupRequest.id)).where(PickupRequest.status == "collected"))
+        await db.execute(select(func.count(PickupRequest.id)).where(*pk_f, PickupRequest.status == "collected"))
     ).scalar_one()
 
     return {
@@ -253,13 +256,15 @@ async def get_discount_outcomes(
     """Observational summary of approved/rejected discount recommendations (not a causal uplift claim)."""
     from app.models.platform_v3 import DiscountRecommendation
 
+    accessible = await get_accessible_store_ids(db, current_user)
+    stmt = (
+        select(DiscountRecommendation, Product)
+        .join(Product, DiscountRecommendation.product_id == Product.id)
+    )
+    if accessible is not None:
+        stmt = stmt.where(DiscountRecommendation.store_id.in_(accessible))
     rows = (
-        await db.execute(
-            select(DiscountRecommendation, Product)
-            .join(Product, DiscountRecommendation.product_id == Product.id)
-            .order_by(DiscountRecommendation.created_at.desc())
-            .limit(30)
-        )
+        await db.execute(stmt.order_by(DiscountRecommendation.created_at.desc()).limit(30))
     ).all()
     return {
         "methodology_note": "Observational tracking of discount decisions; causal sales uplift requires randomized price experiments.",
