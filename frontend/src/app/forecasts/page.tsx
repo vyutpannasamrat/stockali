@@ -15,13 +15,17 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
 import {
   generateForecasts,
+  getApiErrorMessage,
   getProducts,
+  getRetailerVerification,
   getStoreForecasts,
   getStoreSales,
   getStores,
+  isForbiddenError,
 } from "@/lib/api";
 
 export default function ForecastsPage() {
@@ -32,17 +36,34 @@ export default function ForecastsPage() {
   const [tier, setTier] = useState("F2");
   const [modelName, setModelName] = useState("lgbm");
   const [chartData, setChartData] = useState<any[]>([]);
+  const [loadingSeries, setLoadingSeries] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [running, setRunning] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     async function init() {
-      const [st, pr] = await Promise.all([getStores(), getProducts({ limit: 50 })]);
-      setStores(st);
-      setProducts(pr);
-      if (st.length && pr.length) {
-        setStoreId(st[0].id);
-        setProductId(pr[0].id);
+      try {
+        const [authStores, allStores, pr] = await Promise.all([
+          getRetailerVerification().catch(() => []),
+          getStores(),
+          getProducts({ limit: 50 }),
+        ]);
+        const mappedAuth = (authStores || []).map((v: any) => ({
+          id: v.store_id,
+          name: v.store_name,
+        }));
+        const st = mappedAuth.length > 0 ? mappedAuth : allStores;
+        setStores(st);
+        setProducts(pr);
+        if (st.length && pr.length) {
+          setStoreId(st[0].id);
+          setProductId(pr[0].id);
+        }
+      } catch (err) {
+        setForbidden(isForbiddenError(err));
+        setError(getApiErrorMessage(err, "Unable to load stores and products."));
       }
     }
     init();
@@ -51,30 +72,40 @@ export default function ForecastsPage() {
   useEffect(() => {
     if (!storeId || !productId) return;
     async function loadSeries() {
-      const [sales, forecasts] = await Promise.all([
-        getStoreSales(storeId, { product_id: productId, days: 28 }),
-        getStoreForecasts(storeId, {
-          product_id: productId,
-          model_tier: tier,
-          model_name: modelName,
-        }),
-      ]);
+      setLoadingSeries(true);
+      setError(null);
+      setForbidden(false);
+      try {
+        const [sales, forecasts] = await Promise.all([
+          getStoreSales(storeId, { product_id: productId, days: 28 }),
+          getStoreForecasts(storeId, {
+            product_id: productId,
+            model_tier: tier,
+            model_name: modelName,
+          }),
+        ]);
 
-      const merged: any[] = [];
-      for (const s of sales) {
-        merged.push({
-          date: s.sale_date,
-          observed_sales: s.units_sold,
-        });
+        const merged: any[] = [];
+        for (const s of sales) {
+          merged.push({
+            date: s.sale_date,
+            observed_sales: s.units_sold,
+          });
+        }
+        for (const f of forecasts) {
+          merged.push({
+            date: f.forecast_date,
+            predicted_units: f.predicted_units,
+            confidence_range: [f.confidence_lower ?? 0, f.confidence_upper ?? f.predicted_units],
+          });
+        }
+        setChartData(merged);
+      } catch (err) {
+        setForbidden(isForbiddenError(err));
+        setError(getApiErrorMessage(err, "Sign in as Retailer or Admin to view store forecasts."));
+      } finally {
+        setLoadingSeries(false);
       }
-      for (const f of forecasts) {
-        merged.push({
-          date: f.forecast_date,
-          predicted_units: f.predicted_units,
-          confidence_range: [f.confidence_lower ?? 0, f.confidence_upper ?? f.predicted_units],
-        });
-      }
-      setChartData(merged);
     }
     loadSeries();
   }, [storeId, productId, tier, modelName]);
@@ -167,12 +198,23 @@ export default function ForecastsPage() {
         </button>
       </div>
 
+      {error && <ErrorBanner dark message={error} isForbidden={forbidden} />}
+
       {msg && (
         <div className="p-3 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-xs text-cyan-200">
           {msg}
         </div>
       )}
 
+      {loadingSeries ? (
+        <div className="h-80 bg-slate-900 border border-slate-800 rounded-xl animate-pulse" />
+      ) : chartData.length === 0 && !error ? (
+        <EmptyState
+          dark
+          title="No forecast data for this selection"
+          description="Select another store or product, or run the ML pipeline to generate 7-day forecasts."
+        />
+      ) : (
       <div className={`${INTEL_SURFACE.card} p-5 space-y-3`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -224,6 +266,7 @@ export default function ForecastsPage() {
           </ResponsiveContainer>
         </div>
       </div>
+      )}
 
       <ResearchDisclaimer dark />
     </AppShell>

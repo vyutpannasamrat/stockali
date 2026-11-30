@@ -8,30 +8,36 @@ export function ErrorBanner({
   message,
   onRetry,
   isForbidden = false,
+  dark = false,
 }: {
   message: string;
   onRetry?: () => void;
   isForbidden?: boolean;
+  dark?: boolean;
 }) {
   return (
     <div
       role="alert"
       className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
-        isForbidden
+        dark
+          ? isForbidden
+            ? "bg-amber-950/60 border-amber-500/40 text-amber-200"
+            : "bg-rose-950/60 border-rose-500/40 text-rose-200"
+          : isForbidden
           ? "bg-amber-50 border-amber-200 text-amber-900"
           : "bg-red-50 border-red-200 text-red-900"
       }`}
     >
       <div className="flex items-start gap-2.5 text-sm">
         {isForbidden ? (
-          <Lock className="w-5 h-5 shrink-0 mt-0.5 text-amber-700" />
+          <Lock className={`w-5 h-5 shrink-0 mt-0.5 ${dark ? "text-amber-400" : "text-amber-700"}`} />
         ) : (
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-700" />
+          <AlertCircle className={`w-5 h-5 shrink-0 mt-0.5 ${dark ? "text-rose-400" : "text-red-700"}`} />
         )}
         <div>
           <p className="font-medium">{message}</p>
           {isForbidden && (
-            <p className="text-xs mt-1 text-amber-800">
+            <p className={`text-xs mt-1 ${dark ? "text-amber-300/80" : "text-amber-800"}`}>
               Please sign in with an authorized account to access this section.
             </p>
           )}
@@ -50,7 +56,11 @@ export function ErrorBanner({
           <button
             type="button"
             onClick={onRetry}
-            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-medium"
+            className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border text-sm font-medium ${
+              dark
+                ? "bg-slate-900 border-slate-700 hover:bg-slate-800 text-slate-100"
+                : "bg-white border-slate-300 hover:bg-slate-50 text-slate-800"
+            }`}
           >
             <RefreshCw className="w-4 h-4" />
             Try Again
@@ -65,15 +75,23 @@ export function EmptyState({
   title,
   description,
   action,
+  dark = false,
 }: {
   title: string;
   description: string;
   action?: React.ReactNode;
+  dark?: boolean;
 }) {
   return (
-    <div className="p-8 sm:p-10 text-center bg-white rounded-xl border border-slate-200 space-y-2">
-      <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-      <p className="text-sm text-slate-600 max-w-md mx-auto">{description}</p>
+    <div
+      className={`p-8 sm:p-10 text-center rounded-xl border space-y-2 ${
+        dark
+          ? "bg-slate-900 border-slate-800 text-slate-100"
+          : "bg-white border-slate-200 text-slate-900"
+      }`}
+    >
+      <h3 className={`text-base font-semibold ${dark ? "text-white" : "text-slate-900"}`}>{title}</h3>
+      <p className={`text-sm max-w-md mx-auto ${dark ? "text-slate-400" : "text-slate-600"}`}>{description}</p>
       {action && <div className="pt-3">{action}</div>}
     </div>
   );

@@ -13,26 +13,35 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
-import { getRestockRequests, getSignalsSummary } from "@/lib/api";
+import { getApiErrorMessage, getRestockRequests, getSignalsSummary, isForbiddenError } from "@/lib/api";
 
 export default function SignalsPage() {
   const [summary, setSummary] = useState<any>(null);
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    setForbidden(false);
+    try {
+      const s = await getSignalsSummary({ days: 30 });
+      setSummary(s);
+      const r = await getRestockRequests().catch(() => []);
+      setRequests(r);
+    } catch (err) {
+      setForbidden(isForbiddenError(err));
+      setError(getApiErrorMessage(err, "Sign in as Retailer or Admin to view demand signals."));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        const s = await getSignalsSummary({ days: 30 });
-        setSummary(s);
-        const r = await getRestockRequests().catch(() => []);
-        setRequests(r);
-      } finally {
-        setLoading(false);
-      }
-    }
     load();
   }, []);
 
@@ -41,8 +50,17 @@ export default function SignalsPage() {
       title="Customer Demand Signals"
       subtitle="Deduplicated, bot-filtered customer activity (F1, F2, F3) — estimated signals, not observed sales"
     >
-      {loading || !summary ? (
+      {error && <ErrorBanner dark message={error} isForbidden={forbidden} onRetry={load} />}
+      {loading ? (
         <div className="h-64 bg-slate-900 border border-slate-800 rounded-xl animate-pulse" />
+      ) : !summary ? (
+        !error && (
+          <EmptyState
+            dark
+            title="No demand signals available"
+            description="Customer demand signal summaries will appear once events are recorded."
+          />
+        )
       ) : (
         <>
           <div className="grid sm:grid-cols-5 gap-4">

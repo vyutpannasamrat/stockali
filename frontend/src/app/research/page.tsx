@@ -13,28 +13,34 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
+import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { INTEL_CHART, INTEL_SURFACE } from "@/lib/theme";
-import { compareModels, getFeatureImportance } from "@/lib/api";
+import { compareModels, getApiErrorMessage, getFeatureImportance } from "@/lib/api";
 
 export default function ResearchPage() {
   const [data, setData] = useState<any>(null);
   const [featImp, setFeatImp] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const [cmp, fi] = await Promise.all([
+        compareModels(),
+        getFeatureImportance("F2", "lgbm"),
+      ]);
+      setData(cmp);
+      setFeatImp((fi.features || []).slice(0, 12));
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Unable to load model evaluation results."));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        const [cmp, fi] = await Promise.all([
-          compareModels(),
-          getFeatureImportance("F2", "lgbm"),
-        ]);
-        setData(cmp);
-        setFeatImp((fi.features || []).slice(0, 12));
-      } finally {
-        setLoading(false);
-      }
-    }
     load();
   }, []);
 
@@ -59,8 +65,18 @@ export default function ResearchPage() {
     >
       <ResearchDisclaimer dark />
 
-      {loading || !data ? (
+      {error && <ErrorBanner dark message={error} onRetry={load} />}
+
+      {loading ? (
         <div className="h-64 bg-slate-900 border border-slate-800 rounded-xl animate-pulse" />
+      ) : !data ? (
+        !error && (
+          <EmptyState
+            dark
+            title="No evaluation experiments recorded"
+            description="Run the ML pipeline from /forecasts to generate F0–F3 model comparisons."
+          />
+        )
       ) : (
         <>
           {/* Primary Research Comparison Cards */}
