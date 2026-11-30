@@ -19,9 +19,18 @@ class Store(Base):
     owner_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    locality_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("india_localities.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     region: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    store_type: Mapped[str] = mapped_column(String(48), nullable=False, default="kirana", index=True)
     address: Mapped[str] = mapped_column(String(256), nullable=False)
+    operating_hours: Mapped[str] = mapped_column(String(64), nullable=False, default="08:00-22:00")
+    contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pickup_supported: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    dataset_version: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     longitude: Mapped[float] = mapped_column(Float, nullable=False)
     location: Mapped[object] = mapped_column(

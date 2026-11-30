@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    String,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -40,3 +41,5 @@ class Sale(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     is_promo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    dataset_version: Mapped[str | None] = mapped_column(String(32), nullable=True)

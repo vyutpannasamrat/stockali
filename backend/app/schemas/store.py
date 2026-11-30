@@ -18,9 +18,16 @@ class StoreResponse(BaseModel):
 
     id: uuid.UUID
     owner_id: uuid.UUID | None = None
+    locality_id: uuid.UUID | None = None
     name: str
     region: str
+    store_type: str = "kirana"
     address: str
+    operating_hours: str = "08:00-22:00"
+    contact_phone: str | None = None
+    pickup_supported: bool = True
+    is_active: bool = True
+    dataset_version: str | None = None
     latitude: float
     longitude: float
     is_synthetic: bool = True

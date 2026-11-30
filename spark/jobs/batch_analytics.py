@@ -10,19 +10,11 @@ from common import (
     GOLD_BUCKET,
     SILVER_BUCKET,
     build_spark_session,
-    get_pg_conn,
+    read_pg_jdbc,
     record_dq_check,
     record_lineage,
     record_pipeline_run,
 )
-
-
-def _load_pg_table(query: str) -> pd.DataFrame:
-    conn = get_pg_conn()
-    try:
-        return pd.read_sql_query(query, conn)
-    finally:
-        conn.close()
 
 
 def run_batch_analytics() -> dict:
@@ -30,8 +22,9 @@ def run_batch_analytics() -> dict:
     gold_base = f"s3a://{GOLD_BUCKET}/spark"
     silver_events_path = f"s3a://{SILVER_BUCKET}/spark/events/"
 
-    # Load operational sales & inventory from PostgreSQL
-    pdf_sales = _load_pg_table(
+    # Stream operational sales & inventory from PostgreSQL via JDBC
+    df_sales_raw = read_pg_jdbc(
+        spark,
         """
         SELECT store_id::text AS store_id,
                product_id::text AS product_id,
@@ -42,9 +35,10 @@ def run_batch_analytics() -> dict:
                is_promo::boolean AS is_promo,
                is_synthetic::boolean AS is_synthetic
         FROM sales
-        """
+        """,
     )
-    pdf_inv = _load_pg_table(
+    df_inv_raw = read_pg_jdbc(
+        spark,
         """
         SELECT store_id::text AS store_id,
                product_id::text AS product_id,
@@ -53,17 +47,17 @@ def run_batch_analytics() -> dict:
                stock_out_flag::boolean AS stock_out_flag,
                is_synthetic::boolean AS is_synthetic
         FROM inventory_snapshots
-        """
+        """,
     )
 
     df_sales = (
-        spark.createDataFrame(pdf_sales)
+        df_sales_raw
         .withColumn("store_id", F.lower(F.trim(F.col("store_id"))))
         .withColumn("product_id", F.lower(F.trim(F.col("product_id"))))
         .withColumn("sale_date", F.to_date(F.col("sale_date")))
     )
     df_inv = (
-        spark.createDataFrame(pdf_inv)
+        df_inv_raw
         .withColumn("store_id", F.lower(F.trim(F.col("store_id"))))
         .withColumn("product_id", F.lower(F.trim(F.col("product_id"))))
         .withColumn("snapshot_date", F.to_date(F.col("snapshot_date")))
@@ -168,7 +162,7 @@ def run_batch_analytics() -> dict:
         pipeline_name="spark_batch_analytics",
         stage="gold",
         status="success",
-        records_in=len(pdf_sales) + len(pdf_inv),
+        records_in=df_sales.count() + df_inv.count(),
         records_out=daily_sales_cnt,
         details={
             "engine": "apache-spark-4.3.0",

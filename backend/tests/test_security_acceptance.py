@@ -69,11 +69,10 @@ async def test_security_cross_customer_isolation_dedup_and_pickup_transitions():
         assert c2_login.status_code == 200
         c2_hdr = {"Authorization": f"Bearer {c2_login.json()['access_token']}"}
 
-        # Get store + product
-        prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
+        # Get retailer1's store + stocked product
+        prods = (await client.get("/api/v1/products", params={"q": "GRO-001", "limit": 1})).json()
         pid = prods[0]["id"]
-        cmp_data = (await client.get("/api/v1/products/compare", params={"product_id": pid})).json()
-        sid = cmp_data["items"][0]["store_id"]
+        sid = (await client.get("/api/v1/stores", params={"region": "East"})).json()[0]["id"]
 
         # Customer1 creates a shopping list
         r_sl = await client.post(
@@ -167,11 +166,9 @@ async def test_security_concurrent_inventory_reservation_and_duplicate_submit():
         r_login = await client.post("/api/v1/auth/login", data={"username": "retailer1", "password": "stockali123"})
         r_hdr = {"Authorization": f"Bearer {r_login.json()['access_token']}"}
 
-        prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
+        prods = (await client.get("/api/v1/products", params={"q": "GRO-001", "limit": 1})).json()
         pid = prods[0]["id"]
-        cmp_data = (await client.get("/api/v1/products/compare", params={"product_id": pid})).json()
-        item = cmp_data["items"][0]
-        sid = item["store_id"]
+        sid = (await client.get("/api/v1/stores", params={"region": "East"})).json()[0]["id"]
 
         # 1. Concurrent duplicate shopping-list submit: 5 parallel requests -> exactly 1 succeeds (201), 4 rejected (409)
         r_sl = await client.post(
@@ -212,7 +209,12 @@ async def test_security_concurrent_inventory_reservation_and_duplicate_submit():
             headers=r_hdr,
         )
         assert add_r.status_code == 201
-        avail = add_r.json()["new_stock"]
+        from sqlalchemy import select as _select
+        from app.core.database import AsyncSessionLocal as _AsyncSessionLocal
+        async with _AsyncSessionLocal() as db_chk:
+            from app.models import StoreProduct as _SP
+            _sp = (await db_chk.execute(_select(_SP).where(_SP.store_id == uuid.UUID(sid), _SP.product_id == uuid.UUID(pid)))).scalar_one()
+            avail = _sp.current_stock - _sp.reserved_stock
 
         race_resps = await asyncio.gather(
             client.post(
@@ -288,7 +290,7 @@ async def test_security_phase1_multitenant_staff_reservations_and_suspended_stor
         # Retailer1's store
         r1_verifs = (await client.get("/api/v1/retailer/verification", headers=r1_hdr)).json()
         sid1 = r1_verifs[0]["store_id"]
-        prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
+        prods = (await client.get("/api/v1/products", params={"q": "GRO-001", "limit": 1})).json()
         pid = prods[0]["id"]
 
         # Cross-retailer isolation: retailer2 sees only sid2 in /verification and gets 403 on sid1 mutations
@@ -368,7 +370,7 @@ async def test_security_phase1_multitenant_staff_reservations_and_suspended_stor
                 headers=a_hdr,
             )
         ).status_code == 200
-        stores_pub = (await client.get("/api/v1/stores")).json()
+        stores_pub = (await client.get("/api/v1/stores", params={"region": "South", "limit": 500})).json()
         assert all(s["id"] != sid2 for s in stores_pub)
         assert (
             await client.post(
@@ -392,8 +394,7 @@ async def test_security_phase1_multitenant_staff_reservations_and_suspended_stor
         assert (await client.get("/api/v1/retailer/pickups", headers=s_hdr)).json() == []
 
         # Concurrent accept & concurrent collect on in-stock item at sid1
-        cmp_in = (await client.get("/api/v1/products/compare", params={"product_id": pid, "in_stock_only": True})).json()
-        in_sid = cmp_in["items"][0]["store_id"]
+        in_sid = sid1
         async with AsyncSessionLocal() as db:
             sp_before = (
                 await db.execute(

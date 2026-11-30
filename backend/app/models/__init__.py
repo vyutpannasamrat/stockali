@@ -1,6 +1,13 @@
 """Export all ORM models for Alembic discovery."""
 from app.models.user import User
 from app.models.store import Store
+from app.models.geography import (
+    IndiaState,
+    IndiaDistrict,
+    IndiaCity,
+    IndiaLocality,
+    SyntheticDatasetRun,
+)
 from app.models.product import Product
 from app.models.inventory import StoreProduct, InventorySnapshot
 from app.models.sales import Sale
@@ -37,6 +44,11 @@ from app.models.platform_v3 import (
 __all__ = [
     "User",
     "Store",
+    "IndiaState",
+    "IndiaDistrict",
+    "IndiaCity",
+    "IndiaLocality",
+    "SyntheticDatasetRun",
     "Product",
     "StoreProduct",
     "InventorySnapshot",

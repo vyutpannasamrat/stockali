@@ -30,7 +30,7 @@ async def test_health_postgis_connected():
 @pytest.mark.asyncio
 async def test_stores_geospatial_and_geojson():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/v1/stores?lat=12.9716&lon=77.5946&radius_km=30")
+        resp = await client.get("/api/v1/stores?lat=12.9716&lon=77.5946&radius_km=25")
         assert resp.status_code == 200
         stores = resp.json()
         assert len(stores) >= 1
@@ -39,7 +39,7 @@ async def test_stores_geospatial_and_geojson():
         dists = [s["distance_km"] for s in stores]
         assert dists == sorted(dists)
 
-        geo = await client.get("/api/v1/stores/geojson")
+        geo = await client.get("/api/v1/stores/geojson?lat=12.9716&lon=77.5946&radius_km=25")
         assert geo.status_code == 200
         assert geo.json()["type"] == "FeatureCollection"
         assert len(geo.json()["features"]) == len(stores)

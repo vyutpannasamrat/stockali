@@ -96,6 +96,24 @@ def get_pg_conn():
     )
 
 
+def read_pg_jdbc(spark: SparkSession, query: str):
+    """Stream a PostgreSQL query into a Spark DataFrame via JDBC (avoids LocalRelation heap OOM)."""
+    host = os.environ.get("POSTGRES_HOST", "db")
+    port = os.environ.get("POSTGRES_PORT", "5432")
+    dbname = os.environ.get("POSTGRES_DB", "stockali")
+    url = f"jdbc:postgresql://{host}:{port}/{dbname}"
+    return (
+        spark.read.format("jdbc")
+        .option("url", url)
+        .option("dbtable", f"({query}) AS _q")
+        .option("user", os.environ.get("POSTGRES_USER", "stockali"))
+        .option("password", os.environ.get("POSTGRES_PASSWORD", "stockali_secret"))
+        .option("driver", "org.postgresql.Driver")
+        .option("fetchsize", "10000")
+        .load()
+    )
+
+
 def record_pipeline_run(
     pipeline_name: str,
     stage: str,

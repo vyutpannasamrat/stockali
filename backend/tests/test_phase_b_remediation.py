@@ -23,13 +23,12 @@ async def test_phase_b_same_day_sales_catalog_governance_and_restock_notificatio
         a_login = await client.post("/api/v1/auth/login", data={"username": "admin1", "password": "stockali123"})
         a_hdr = {"Authorization": f"Bearer {a_login.json()['access_token']}"}
 
-        stores = (await client.get("/api/v1/stores")).json()
+        stores = (await client.get("/api/v1/stores", params={"region": "East"})).json()
         sid = stores[0]["id"]
-        prods = (await client.get("/api/v1/products", params={"limit": 2})).json()
-        pid = prods[0]["id"]
-
+        prods = (await client.get("/api/v1/products", params={"q": "GRO-00", "limit": 2})).json()
         inv_items = (await client.get(f"/api/v1/inventory/{sid}", headers=r_hdr)).json()
-        sp_item = next(x for x in inv_items if x["product_id"] == pid)
+        sp_item = next(x for x in inv_items if x["product_id"] == prods[0]["id"])
+        pid = sp_item["product_id"]
         orig_stock = sp_item["current_stock"]
         test_date = (date.today() + timedelta(days=120)).isoformat()
 

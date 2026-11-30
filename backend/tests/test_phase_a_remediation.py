@@ -91,9 +91,9 @@ def test_fixed_origin_evaluation_has_zero_test_horizon_leakage():
 @pytest.mark.asyncio
 async def test_phase_a_endpoint_auth_tenant_isolation_and_sales_concurrency():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        stores = (await client.get("/api/v1/stores")).json()
+        stores = (await client.get("/api/v1/stores", params={"region": "East"})).json()
         sid1 = stores[0]["id"]
-        prods = (await client.get("/api/v1/products", params={"limit": 1})).json()
+        prods = (await client.get("/api/v1/products", params={"q": "GRO-001", "limit": 1})).json()
         pid = prods[0]["id"]
 
         # 1. Weak password rejected
@@ -168,8 +168,8 @@ async def test_phase_a_endpoint_auth_tenant_isolation_and_sales_concurrency():
         inv_items = (await client.get(f"/api/v1/inventory/{sid1}", headers=r1_hdr)).json()
         sp_item = next(x for x in inv_items if x["product_id"] == pid)
         orig_stock = sp_item["current_stock"]
-        # Ensure at least 2 sellable units, then race 2 parallel sales of full sellable stock
-        if orig_stock < 5:
+        # Ensure at least 5 sellable units, then race 2 parallel sales of full sellable stock
+        if orig_stock - sp_item.get("reserved_stock", 0) < 5:
             await client.post(
                 "/api/v1/retailer/movements",
                 json={"store_id": sid1, "product_id": pid, "movement_type": "received", "quantity_delta": 5, "reason": "sale race prep"},
@@ -177,12 +177,12 @@ async def test_phase_a_endpoint_auth_tenant_isolation_and_sales_concurrency():
             )
             inv_items = (await client.get(f"/api/v1/inventory/{sid1}", headers=r1_hdr)).json()
             sp_item = next(x for x in inv_items if x["product_id"] == pid)
-        sellable = sp_item["current_stock"] - sp_item.get("reserved_stock", 0)
         sale_date_str = (date.today() + timedelta(days=90)).isoformat()
-
         async with AsyncSessionLocal() as db:
             from sqlalchemy import delete as sql_delete
-            from app.models import Sale
+            from app.models import Sale, StoreProduct as _SP
+            _sp = (await db.execute(select(_SP).where(_SP.store_id == uuid.UUID(sid1), _SP.product_id == uuid.UUID(pid)))).scalar_one()
+            sellable = _sp.current_stock - _sp.reserved_stock
             await db.execute(sql_delete(Sale).where(Sale.store_id == uuid.UUID(sid1), Sale.sale_date >= date.today() + timedelta(days=29)))
             await db.commit()
 
@@ -204,7 +204,8 @@ async def test_phase_a_endpoint_auth_tenant_isolation_and_sales_concurrency():
             assert codes.count(409) == 1, f"Expected 1 concurrent sale 409, got {codes}"
         finally:
             # Cleanup test user & restore stock
-            async with AsyncSessionLocal() as db:
+            sale_date_str = (date.today() + timedelta(days=90)).isoformat()
+        async with AsyncSessionLocal() as db:
                 from sqlalchemy import delete as sql_delete
                 from app.models import Sale, User
                 await db.execute(sql_delete(Sale).where(Sale.store_id == uuid.UUID(sid1), Sale.sale_date >= date.today() + timedelta(days=29)))
