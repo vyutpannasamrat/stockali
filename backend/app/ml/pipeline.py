@@ -79,6 +79,16 @@ async def load_panel_dataframe(session: AsyncSession) -> pd.DataFrame:
     if sales_df.empty:
         return pd.DataFrame()
 
+    # Aggregate multiple intra-day sales transactions into daily store-product observations
+    sales_df = (
+        sales_df.groupby(["store_id", "product_id", "date"], as_index=False)
+        .agg(
+            units_sold=("units_sold", "sum"),
+            price=("price", "mean"),
+            is_promo=("is_promo", "max"),
+        )
+    )
+
     inv_q = await session.execute(
         select(
             InventorySnapshot.store_id,

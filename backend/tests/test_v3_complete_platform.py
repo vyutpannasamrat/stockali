@@ -295,11 +295,20 @@ async def test_phase3_retailer_batches_thresholds_trends_and_bulk():
         dash = await client.get("/api/v1/analytics/dashboard", params={"category": "Groceries"}, headers=r_hdr)
         assert dash.status_code == 200
 
-        # 4. Bulk catalog update (B2B-C-13)
+        # 4. Bulk catalog update requires admin governance (B2B-C-13 / DB-06)
+        a_login = await client.post("/api/v1/auth/login", data={"username": "admin1", "password": "stockali123"})
+        a_hdr = {"Authorization": f"Bearer {a_login.json()['access_token']}"}
+        assert (
+            await client.post(
+                "/api/v1/retailer/catalog/bulk",
+                json={"items": [{"product_id": pid, "brand": prods[0].get("brand") or "STOCKALI"}]},
+                headers=r_hdr,
+            )
+        ).status_code == 403
         bulk = await client.post(
             "/api/v1/retailer/catalog/bulk",
             json={"items": [{"product_id": pid, "brand": prods[0].get("brand") or "STOCKALI"}]},
-            headers=r_hdr,
+            headers=a_hdr,
         )
         assert bulk.status_code == 200 and bulk.json()["updated"] == 1
 

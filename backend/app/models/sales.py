@@ -8,9 +8,9 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
-    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -21,7 +21,7 @@ from app.core.database import Base
 class Sale(Base):
     __tablename__ = "sales"
     __table_args__ = (
-        UniqueConstraint("store_id", "product_id", "sale_date", name="uq_sales_store_prod_date"),
+        Index("ix_sales_store_prod_date", "store_id", "product_id", "sale_date"),
         CheckConstraint("units_sold >= 0", name="chk_units_sold_nonneg"),
     )
 

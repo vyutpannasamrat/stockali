@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -14,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_accessible_store_ids, require_roles, require_store_access
+from app.core.security import get_accessible_store_ids, hash_password, require_roles, require_store_access
 from app.models import (
     CustomerEvent,
     Product,
@@ -27,12 +28,14 @@ from app.models import (
 )
 from app.models.platform_v3 import (
     AuditLog,
+    CustomerProfile,
     CustomRestockCategory,
     DiscountRecommendation,
     InventoryBatch,
     Notification,
     PickupRequest,
     PickupRequestItem,
+    PlatformSetting,
     PriceHistory,
     PriceRecord,
     RestockRecord,
@@ -256,11 +259,22 @@ async def invite_store_staff(
 ):
     await require_store_access(db, current_user, body.store_id)
     matched_user = (await db.execute(select(User).where(User.username == body.staff_email))).scalar_one_or_none()
-    if matched_user and matched_user.role == "customer" and matched_user.retailer_status is None:
+    created_account = False
+    if not matched_user:
+        temp_password = secrets.token_urlsafe(12) + "A1"
+        matched_user = User(
+            username=body.staff_email,
+            hashed_password=hash_password(temp_password),
+            role="staff",
+        )
+        db.add(matched_user)
+        await db.flush()
+        created_account = True
+    elif matched_user.role == "customer" and matched_user.retailer_status is None:
         matched_user.role = "staff"
     st_row = StoreStaff(
         store_id=body.store_id,
-        user_id=matched_user.id if matched_user else None,
+        user_id=matched_user.id,
         staff_name=body.staff_name,
         staff_email=body.staff_email,
         role=body.role,
@@ -268,7 +282,7 @@ async def invite_store_staff(
     )
     db.add(st_row)
     await db.commit()
-    return {"id": str(st_row.id), "status": st_row.status}
+    return {"id": str(st_row.id), "user_id": str(matched_user.id), "status": st_row.status, "created_account": created_account}
 
 
 @router.get("/batches")
@@ -320,12 +334,25 @@ async def create_batch(
 ):
     await require_store_access(db, current_user, body.store_id, permission="inventory")
     today = date.today()
+    near_threshold_days = 7
+    prod = (await db.execute(select(Product).where(Product.id == body.product_id))).scalar_one_or_none()
+    if prod:
+        cat_setting = (
+            await db.execute(select(PlatformSetting).where(PlatformSetting.key == "category_expiry_days"))
+        ).scalar_one_or_none()
+        if cat_setting:
+            try:
+                cat_map = json.loads(cat_setting.value_json or "{}")
+                if prod.category in cat_map:
+                    near_threshold_days = int(cat_map[prod.category])
+            except Exception:
+                pass
     b_status = "sellable"
     if body.expiry_date:
         days = (body.expiry_date - today).days
         if days < 0:
             b_status = "expired"
-        elif days <= 7:
+        elif days <= near_threshold_days:
             b_status = "near_expiry"
     batch = InventoryBatch(
         store_id=body.store_id,
@@ -452,21 +479,24 @@ async def record_stock_movement(
                 select(RestockRequest).where(
                     RestockRequest.store_id == body.store_id,
                     RestockRequest.product_id == body.product_id,
-                    RestockRequest.status == "active",
+                    RestockRequest.status.in_(["open", "active"]),
                 )
             )
         ).scalars().all()
+        notified_users: set[uuid.UUID] = set()
         for sub in subs:
-            sub.status = "notified"
-            db.add(
-                Notification(
-                    user_id=sub.user_id,
-                    target_role="customer",
-                    category="product_restocked",
-                    title="Item Back in Stock",
-                    message=f"A product you requested is now back in stock ({new_stock} units reported).",
+            sub.status = "fulfilled"
+            if sub.user_id and sub.user_id not in notified_users:
+                notified_users.add(sub.user_id)
+                db.add(
+                    Notification(
+                        user_id=sub.user_id,
+                        target_role="customer",
+                        category="product_restocked",
+                        title="Item Back in Stock",
+                        message=f"A product you requested is now back in stock ({new_stock} units reported).",
+                    )
                 )
-            )
     if prev_stock > sp.reorder_point and new_stock <= sp.reorder_point:
         db.add(
             Notification(
@@ -549,6 +579,7 @@ async def update_price_record(
     pr = (
         await db.execute(select(PriceRecord).where(PriceRecord.store_id == store_id, PriceRecord.product_id == product_id))
     ).scalar_one_or_none()
+    old_effective = None
     if not pr:
         pr = PriceRecord(
             store_id=store_id,
@@ -561,12 +592,33 @@ async def update_price_record(
         )
         db.add(pr)
     else:
+        old_effective = float(pr.selling_price) * (1.0 - pr.discount_pct / 100.0)
         pr.selling_price = Decimal(str(body.selling_price))
         pr.purchase_cost = Decimal(str(body.purchase_cost))
         pr.min_acceptable_price = Decimal(str(body.min_acceptable_price))
         pr.discount_pct = body.discount_pct
         pr.is_published = body.is_published
         pr.updated_at = datetime.now(timezone.utc)
+    new_effective = body.selling_price * (1.0 - body.discount_pct / 100.0)
+    if old_effective is not None and new_effective < old_effective and body.is_published:
+        profiles = (await db.execute(select(CustomerProfile))).scalars().all()
+        pid_str = str(product_id)
+        for prof in profiles:
+            try:
+                saved = json.loads(prof.saved_product_ids_json or "[]")
+                prefs = json.loads(prof.notification_prefs_json or "{}")
+                if pid_str in saved and prefs.get("price_drops", True):
+                    db.add(
+                        Notification(
+                            user_id=prof.user_id,
+                            target_role="customer",
+                            category="price_drop",
+                            title="Price Drop on Saved Product",
+                            message=f"A saved product dropped in price to INR {new_effective:.2f}.",
+                        )
+                    )
+            except Exception:
+                pass
     db.add(
         PriceHistory(
             store_id=store_id,
@@ -579,6 +631,67 @@ async def update_price_record(
     )
     await db.commit()
     return {"status": "updated", "selling_price": body.selling_price, "discount_pct": body.discount_pct}
+
+
+class BulkPriceItem(BaseModel):
+    product_id: uuid.UUID
+    selling_price: float = Field(gt=0)
+    purchase_cost: float = Field(gt=0)
+    min_acceptable_price: float = Field(gt=0)
+    discount_pct: float = Field(default=0.0, ge=0.0, le=80.0)
+    is_published: bool = True
+
+
+class BulkPriceBody(BaseModel):
+    store_id: uuid.UUID
+    items: list[BulkPriceItem] = Field(min_length=1, max_length=100)
+
+
+@router.post("/prices/bulk")
+async def bulk_update_prices(
+    body: BulkPriceBody,
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_store_access(db, current_user, body.store_id, permission="pricing")
+    updated = 0
+    for item in body.items:
+        pr = (
+            await db.execute(
+                select(PriceRecord).where(PriceRecord.store_id == body.store_id, PriceRecord.product_id == item.product_id)
+            )
+        ).scalar_one_or_none()
+        if not pr:
+            pr = PriceRecord(
+                store_id=body.store_id,
+                product_id=item.product_id,
+                selling_price=Decimal(str(item.selling_price)),
+                purchase_cost=Decimal(str(item.purchase_cost)),
+                min_acceptable_price=Decimal(str(item.min_acceptable_price)),
+                discount_pct=item.discount_pct,
+                is_published=item.is_published,
+            )
+            db.add(pr)
+        else:
+            pr.selling_price = Decimal(str(item.selling_price))
+            pr.purchase_cost = Decimal(str(item.purchase_cost))
+            pr.min_acceptable_price = Decimal(str(item.min_acceptable_price))
+            pr.discount_pct = item.discount_pct
+            pr.is_published = item.is_published
+            pr.updated_at = datetime.now(timezone.utc)
+        db.add(
+            PriceHistory(
+                store_id=body.store_id,
+                product_id=item.product_id,
+                selling_price=Decimal(str(item.selling_price)),
+                purchase_cost=Decimal(str(item.purchase_cost)),
+                discount_pct=item.discount_pct,
+                changed_by=current_user.username,
+            )
+        )
+        updated += 1
+    await db.commit()
+    return {"store_id": str(body.store_id), "updated": updated}
 
 
 @router.get("/restock-categories")
@@ -1211,9 +1324,10 @@ async def link_canonical_product(
 async def edit_catalog_product(
     product_id: uuid.UUID,
     body: ProductEditBody,
-    current_user: User = Depends(require_roles("retailer", "admin")),
+    current_user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
+    """Only authorized catalogue administrators may modify global canonical product definitions."""
     prod = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -1221,6 +1335,16 @@ async def edit_catalog_product(
         val = getattr(body, field)
         if val is not None:
             setattr(prod, field, val)
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="canonical_product_updated",
+            target_type="product",
+            target_id=str(prod.id),
+            details_json=json.dumps(body.model_dump(exclude_none=True)),
+        )
+    )
     await db.commit()
     return {"id": str(prod.id), "name": prod.name, "category": prod.category}
 
@@ -1397,9 +1521,10 @@ async def get_restock_trends(
 @router.post("/catalog/bulk")
 async def bulk_update_catalog(
     body: BulkCatalogBody,
-    current_user: User = Depends(require_roles("retailer", "admin")),
+    current_user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
+    """Only authorized catalogue administrators may bulk-modify global canonical products."""
     updated = 0
     for item in body.items:
         prod = (await db.execute(select(Product).where(Product.id == item.product_id))).scalar_one_or_none()
@@ -1412,5 +1537,56 @@ async def bulk_update_catalog(
         if item.pack_size is not None:
             prod.pack_size = item.pack_size
         updated += 1
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="canonical_catalog_bulk_updated",
+            target_type="catalog",
+            target_id="global",
+            details_json=json.dumps({"updated": updated}),
+        )
+    )
     await db.commit()
     return {"updated": updated}
+
+
+@router.post("/pickups/send-reminders")
+async def send_ready_pickup_reminders(
+    min_age_minutes: int = Query(default=120, ge=0, le=10080),
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Emit in-app pickup reminder notifications for ready uncollected pickups."""
+    accessible = await get_accessible_store_ids(db, current_user, permission="pickups")
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=min_age_minutes)
+    stmt = select(PickupRequest).where(PickupRequest.status == "ready", PickupRequest.updated_at <= cutoff)
+    if accessible is not None:
+        stmt = stmt.where(PickupRequest.store_id.in_(accessible))
+    ready_pickups = (await db.execute(stmt)).scalars().all()
+    sent = 0
+    for pr in ready_pickups:
+        marker = f"Pickup #{str(pr.id)[:8]}"
+        already = (
+            await db.execute(
+                select(Notification.id).where(
+                    Notification.user_id == pr.user_id,
+                    Notification.category == "pickup_reminder",
+                    Notification.message.ilike(f"%{marker}%"),
+                )
+            )
+        ).scalar_one_or_none()
+        if already:
+            continue
+        db.add(
+            Notification(
+                user_id=pr.user_id,
+                target_role="customer",
+                category="pickup_reminder",
+                title="Pickup Reminder",
+                message=f"Reminder: {marker} is ready for collection at the store.",
+            )
+        )
+        sent += 1
+    await db.commit()
+    return {"reminders_sent": sent}
