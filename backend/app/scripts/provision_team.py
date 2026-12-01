@@ -23,6 +23,106 @@ TEAM_SPEC = [
 ]
 
 
+async def _ensure_store_intelligence_rows(db, store: Store) -> None:
+    """Populate data-driven replenishment, discount, and highlight rows from store inventory if missing."""
+    from datetime import date, timedelta
+    from decimal import Decimal
+    from app.models import (
+        DiscountRecommendation,
+        InventoryBatch,
+        PriceRecord,
+        Product,
+        ReplenishmentRecommendation,
+        StoreHighlight,
+        StoreProduct,
+    )
+
+    sp_rows = (
+        await db.execute(
+            select(StoreProduct, Product)
+            .join(Product, StoreProduct.product_id == Product.id)
+            .where(StoreProduct.store_id == store.id)
+            .order_by((StoreProduct.current_stock - StoreProduct.reorder_point).asc())
+            .limit(12)
+        )
+    ).all()
+    if not sp_rows:
+        return
+
+    existing_rep = (
+        await db.execute(
+            select(ReplenishmentRecommendation.id).where(ReplenishmentRecommendation.store_id == store.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if not existing_rep:
+        for sp, prod in sp_rows[:6]:
+            gap = max(5, (sp.reorder_point * 2) - sp.current_stock)
+            risk = "critical" if sp.current_stock <= 0 else ("high" if sp.current_stock <= sp.reorder_point else "medium")
+            db.add(
+                ReplenishmentRecommendation(
+                    store_id=store.id,
+                    product_id=prod.id,
+                    model_tier="F2",
+                    current_stock=sp.current_stock,
+                    pending_orders=sp.reserved_stock,
+                    lead_time_days=3,
+                    forecast_demand_lead_time=float(max(4, sp.reorder_point)),
+                    safety_stock=float(sp.reorder_point),
+                    suggested_reorder_qty=int(gap),
+                    days_of_stock_remaining=round(sp.current_stock / max(1.0, sp.reorder_point / 3.0), 1),
+                    risk_level=risk,
+                    explanation=f"Stock ({sp.current_stock}) vs reorder point ({sp.reorder_point}) with 3-day lead time.",
+                    forecast_status="available",
+                    is_synthetic=True,
+                )
+            )
+
+    existing_disc = (
+        await db.execute(
+            select(DiscountRecommendation.id).where(DiscountRecommendation.store_id == store.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if not existing_disc:
+        for sp, prod in sp_rows[-3:]:
+            price = Decimal(str(prod.unit_price or 100))
+            cost = Decimal(str(prod.unit_cost or 60))
+            db.add(
+                DiscountRecommendation(
+                    store_id=store.id,
+                    product_id=prod.id,
+                    current_price=price,
+                    purchase_cost=cost,
+                    recommended_discount_pct=10.0,
+                    expected_revenue=round(float(price) * 0.9 * max(1, min(sp.current_stock, 10)), 2),
+                    expected_margin_pct=round(((float(price) * 0.9 - float(cost)) / max(1.0, float(price) * 0.9)) * 100.0, 1),
+                    decision_action="discount",
+                    reasoning=f"High on-hand stock ({sp.current_stock} units); 10% clearance discount preserves positive margin.",
+                    status="pending",
+                    is_published=False,
+                )
+            )
+
+    existing_hl = (
+        await db.execute(
+            select(StoreHighlight.id).where(StoreHighlight.store_id == store.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if not existing_hl:
+        for idx, (sp, prod) in enumerate(sp_rows[:3]):
+            ht = ["fast_moving", "low_price", "high_interest"][idx % 3]
+            db.add(
+                StoreHighlight(
+                    store_id=store.id,
+                    product_id=prod.id,
+                    highlight_type=ht,
+                    reason=f"Selected from {store.name} active inventory ({sp.current_stock} units available).",
+                    is_sponsored=False,
+                    is_pinned=(idx == 0),
+                    status="suggested" if idx > 0 else "approved",
+                )
+            )
+
+
 async def provision_team(password: str) -> None:
     async with AsyncSessionLocal() as db:
         from app.models import StoreProduct
@@ -63,13 +163,16 @@ async def provision_team(password: str) -> None:
 
             if spec["role"] == "retailer":
                 existing_owned = (
-                    await db.execute(select(Store.id).where(Store.owner_id == user.id))
+                    await db.execute(select(Store).where(Store.owner_id == user.id))
                 ).scalars().all()
                 if not existing_owned and candidate_idx < len(store_rows):
                     st = store_rows[candidate_idx]
                     st.owner_id = user.id
+                    existing_owned = [st]
                     print(f"          assigned store {st.name} ({st.id}) -> {uname}")
                     candidate_idx += 1
+                for owned_store in existing_owned:
+                    await _ensure_store_intelligence_rows(db, owned_store)
 
         await db.commit()
 

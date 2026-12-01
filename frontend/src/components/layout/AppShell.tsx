@@ -189,6 +189,12 @@ export function AppShell({
   const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
+    if (simpleMode && !isIntelligence) {
+      setShowAdvanced(false);
+    }
+  }, [simpleMode, isIntelligence]);
+
+  useEffect(() => {
     const uname = localStorage.getItem("stockali_username");
     const role = localStorage.getItem("stockali_role");
     if (uname && role) {

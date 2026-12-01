@@ -135,10 +135,10 @@ export default function RetailerOperationsPage() {
         {(
           [
             { id: "pickups", label: `Pickup Orders (${pickups.length})` },
-            { id: "batches", label: `Expiry & Batches (${batches.length})` },
+            ...(!simpleMode ? [{ id: "batches" as TabKey, label: `Expiry & Batches (${batches.length})` }] : []),
             { id: "movements", label: `Sales & Stock Log (${movements.length})` },
             { id: "pricing", label: `Pricing & Discounts (${discounts.length})` },
-            { id: "categories", label: `Restock Rules (${categories.length})` },
+            ...(!simpleMode ? [{ id: "categories" as TabKey, label: `Restock Rules (${categories.length})` }] : []),
             { id: "verification", label: `Settings & Staff` },
           ] as { id: TabKey; label: string }[]
         ).map((t) => (

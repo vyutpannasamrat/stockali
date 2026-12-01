@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { LocateFixed, MapPin, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { getStores, getStoresGeoJSON } from "@/lib/api";
+import { getCustomerProfile, getStores, getStoresGeoJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 const StoreMap = dynamic(() => import("@/components/map/StoreMap"), { ssr: false });
@@ -68,6 +68,19 @@ export default function MapPage() {
       setLoading(false);
     }
   }, [lat, lon, radiusKm, storeType, inStockOnly]);
+
+  useEffect(() => {
+    getCustomerProfile()
+      .then((prof) => {
+        const r = Number(prof?.search_radius_km);
+        if (Number.isFinite(r) && r >= 2 && r <= 25) {
+          setRadiusKm(r);
+        }
+      })
+      .catch(() => {
+        // Anonymous or non-customer session uses default 15 km
+      });
+  }, []);
 
   useEffect(() => {
     load();

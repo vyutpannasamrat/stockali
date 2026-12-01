@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { Plus, Save, ShoppingCart } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
 import {
+  bulkUpdatePrices,
+  createProduct,
   getApiErrorMessage,
   getInventory,
   getProducts,
@@ -16,11 +18,19 @@ import { useI18n } from "@/lib/i18n";
 
 export default function InventoryPage() {
   const { t } = useI18n();
+  const [simpleMode] = useSimpleMode();
   const [stores, setStores] = useState<any[]>([]);
   const [catalogProducts, setCatalogProducts] = useState<any[]>([]);
   const [storeId, setStoreId] = useState("");
+  const [addMode, setAddMode] = useState<"link" | "create">("link");
   const [newProductId, setNewProductId] = useState("");
   const [newProductStock, setNewProductStock] = useState(25);
+  const [newProductPrice, setNewProductPrice] = useState(120);
+  const [newSku, setNewSku] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState("Groceries");
+  const [newCost, setNewCost] = useState(80);
+  const [publishListing, setPublishListing] = useState(true);
   const [items, setItems] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [query, setQuery] = useState("");
@@ -51,17 +61,47 @@ export default function InventoryPage() {
 
   async function handleLinkProduct(e: React.FormEvent) {
     e.preventDefault();
-    if (!storeId || !newProductId) return;
+    if (!storeId) return;
     setMsg(null);
     setErr(null);
     try {
+      let targetProductId = newProductId;
+      if (addMode === "create") {
+        const created = await createProduct({
+          sku: newSku.trim(),
+          name: newName.trim(),
+          category: newCategory.trim() || "Groceries",
+          unit_price: Number(newProductPrice) || 100,
+          unit_cost: Number(newCost) || 60,
+          demand_pattern: "regular",
+        });
+        targetProductId = created.id;
+        setCatalogProducts((prev) => [created, ...prev]);
+        setNewSku("");
+        setNewName("");
+      }
+      if (!targetProductId) return;
       await linkRetailerCatalogProduct({
         store_id: storeId,
-        product_id: newProductId,
+        product_id: targetProductId,
         current_stock: Number(newProductStock) || 0,
         reorder_point: 10,
       });
-      setMsg("Product added/linked to store inventory.");
+      await bulkUpdatePrices(storeId, [
+        {
+          product_id: targetProductId,
+          selling_price: Number(newProductPrice) || 100,
+          purchase_cost: Number(newCost) || 60,
+          min_acceptable_price: Math.max(1, Number(newCost) || 60),
+          discount_pct: 0,
+          is_published: publishListing,
+        },
+      ]);
+      setMsg(
+        addMode === "create"
+          ? `Created, stocked, priced, and ${publishListing ? "published" : "saved"} product in store.`
+          : `Linked, stocked, and ${publishListing ? "published" : "saved"} product in store.`
+      );
       await loadInv(storeId, statusFilter, query);
     } catch (e: any) {
       setErr(getApiErrorMessage(e, "Failed to add product to store."));
@@ -166,38 +206,119 @@ export default function InventoryPage() {
         </button>
       </div>
 
-      {storeId && catalogProducts.length > 0 && (
-        <form onSubmit={handleLinkProduct} className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center">
-          <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-            <Plus className="w-4 h-4 text-blue-600" /> Add Product to Store
-          </span>
-          <select
-            aria-label="Select catalog product to add"
-            value={newProductId}
-            onChange={(e) => setNewProductId(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white flex-1 min-w-[220px]"
-          >
-            {catalogProducts.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.sku})
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="Initial stock quantity"
-            type="number"
-            min={0}
-            value={newProductStock}
-            onChange={(e) => setNewProductStock(Number(e.target.value))}
-            className="w-28 px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            placeholder="Stock"
-          />
-          <button
-            type="submit"
-            className="min-h-[40px] px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
-          >
-            Add / Link Product
-          </button>
+      {storeId && (
+        <form onSubmit={handleLinkProduct} className={`bg-white p-4 rounded-xl border border-slate-200 space-y-3 ${simpleMode ? "text-base" : "text-sm"}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <Plus className="w-4 h-4 text-blue-600" /> Add or Create Store Product
+            </span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAddMode("link")}
+                className={`px-3 py-1 rounded-md text-xs font-semibold ${addMode === "link" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}
+              >
+                Link Catalog SKU
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddMode("create")}
+                className={`px-3 py-1 rounded-md text-xs font-semibold ${addMode === "create" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}
+              >
+                Create New SKU
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-3 items-center">
+            {addMode === "link" ? (
+              <select
+                aria-label="Select catalog product to add"
+                value={newProductId}
+                onChange={(e) => setNewProductId(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white flex-1 min-w-[220px]"
+              >
+                {catalogProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.sku})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <>
+                <input
+                  required
+                  aria-label="New SKU"
+                  placeholder="SKU (e.g. RET-101)"
+                  value={newSku}
+                  onChange={(e) => setNewSku(e.target.value)}
+                  className="w-36 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+                <input
+                  required
+                  aria-label="New Product Name"
+                  placeholder="Product Name"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="flex-1 min-w-[180px] px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+                <input
+                  required
+                  aria-label="Product Category"
+                  placeholder="Category"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  className="w-36 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </>
+            )}
+
+            <input
+              aria-label="Initial stock quantity"
+              type="number"
+              min={0}
+              value={newProductStock}
+              onChange={(e) => setNewProductStock(Number(e.target.value))}
+              className="w-24 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              placeholder="Stock"
+            />
+            <input
+              aria-label="Selling price"
+              type="number"
+              step="0.01"
+              min={1}
+              value={newProductPrice}
+              onChange={(e) => setNewProductPrice(Number(e.target.value))}
+              className="w-28 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              placeholder="Price (₹)"
+            />
+            {addMode === "create" && (
+              <input
+                aria-label="Purchase cost"
+                type="number"
+                step="0.01"
+                min={1}
+                value={newCost}
+                onChange={(e) => setNewCost(Number(e.target.value))}
+                className="w-24 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                placeholder="Cost"
+              />
+            )}
+            <label className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+              <input
+                type="checkbox"
+                checked={publishListing}
+                onChange={(e) => setPublishListing(e.target.checked)}
+              />
+              Publish
+            </label>
+            <button
+              type="submit"
+              className={`min-h-[40px] px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold ${simpleMode ? "text-base px-5" : "text-sm"}`}
+            >
+              {addMode === "create" ? "Create & Publish" : "Add / Publish"}
+            </button>
+          </div>
         </form>
       )}
 
