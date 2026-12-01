@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
 import { ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
@@ -23,6 +24,17 @@ import {
 } from "@/lib/api";
 
 type TabKey = "pickups" | "batches" | "movements" | "pricing" | "categories" | "verification";
+
+function OperationsTabSync({ onTab }: { onTab: (t: TabKey) => void }) {
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    const param = searchParams.get("tab") as TabKey | null;
+    if (param && ["pickups", "batches", "movements", "pricing", "categories", "verification"].includes(param)) {
+      onTab(param);
+    }
+  }, [searchParams, onTab]);
+  return null;
+}
 
 export default function RetailerOperationsPage() {
   const { t } = useI18n();
@@ -109,6 +121,9 @@ export default function RetailerOperationsPage() {
       title={t("operations.title")}
       subtitle="Manage pickup orders, stock batches, pricing, restock schedules, and store settings"
     >
+      <Suspense fallback={null}>
+        <OperationsTabSync onTab={setTab} />
+      </Suspense>
       {error && <ErrorBanner message={error} isForbidden={forbidden} onRetry={loadAll} />}
       {tabLoading && (
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200" aria-busy="true" aria-label="Loading tab">

@@ -25,10 +25,24 @@ TEAM_SPEC = [
 
 async def provision_team(password: str) -> None:
     async with AsyncSessionLocal() as db:
-        stores = (
-            await db.execute(select(Store).order_by(Store.created_at.asc()).limit(10))
+        from app.models import StoreProduct
+        from sqlalchemy import func
+
+        # Prefer stores that have inventory so each team retailer has live products/operations
+        store_rows = (
+            await db.execute(
+                select(Store)
+                .join(StoreProduct, StoreProduct.store_id == Store.id)
+                .group_by(Store.id)
+                .order_by(func.count(StoreProduct.id).desc(), Store.created_at.asc())
+                .limit(20)
+            )
         ).scalars().all()
-        retailer_idx = 0
+        if not store_rows:
+            store_rows = (await db.execute(select(Store).order_by(Store.created_at.asc()).limit(10))).scalars().all()
+
+        # Keep first store for retailer1; assign subsequent stores to team_retailer_1..3 if they own none
+        candidate_idx = 1 if len(store_rows) > 3 else 0
 
         for spec in TEAM_SPEC:
             uname = spec["username"]
@@ -47,12 +61,15 @@ async def provision_team(password: str) -> None:
             else:
                 print(f"[EXISTS]  {uname} (role={user.role}, active={user.is_active})")
 
-            if spec["role"] == "retailer" and retailer_idx < len(stores):
-                st = stores[retailer_idx]
-                if st.owner_id is None:
+            if spec["role"] == "retailer":
+                existing_owned = (
+                    await db.execute(select(Store.id).where(Store.owner_id == user.id))
+                ).scalars().all()
+                if not existing_owned and candidate_idx < len(store_rows):
+                    st = store_rows[candidate_idx]
                     st.owner_id = user.id
                     print(f"          assigned store {st.name} ({st.id}) -> {uname}")
-                retailer_idx += 1
+                    candidate_idx += 1
 
         await db.commit()
 

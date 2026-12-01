@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ResearchDisclaimer } from "@/components/synthetic-badge";
-import { getReplenishment, getStores } from "@/lib/api";
+import { getReplenishment, getRetailerStores } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 export default function ReplenishmentPage() {
@@ -19,7 +19,7 @@ export default function ReplenishmentPage() {
     try {
       const [data, st] = await Promise.all([
         getReplenishment({ store_id: sid || undefined, only_reorder: only }),
-        stores.length ? Promise.resolve(stores) : getStores(),
+        stores.length ? Promise.resolve(stores) : getRetailerStores(),
       ]);
       setRecs(data);
       if (!stores.length) setStores(st);

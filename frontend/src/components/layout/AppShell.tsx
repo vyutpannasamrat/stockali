@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   BarChart3,
@@ -63,6 +63,78 @@ interface NavItem {
   labelKey?: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+}
+
+function isNavHrefActive(href: string, pathname: string, currentTab: string | null): boolean {
+  const [baseHref, queryPart] = href.split("?");
+  const itemTab = queryPart ? new URLSearchParams(queryPart).get("tab") : null;
+  if (itemTab) {
+    return pathname === baseHref && currentTab === itemTab;
+  }
+  if (baseHref === "/shopping-lists") {
+    return pathname === baseHref && currentTab !== "orders";
+  }
+  if (baseHref === "/retailer/operations") {
+    return pathname === baseHref && !currentTab;
+  }
+  return pathname === baseHref || (baseHref !== "/" && pathname.startsWith(baseHref + "/"));
+}
+
+function NavItemLink({
+  item,
+  pathname,
+  simpleMode,
+  displayLabel,
+  onClick,
+}: {
+  item: NavItem;
+  pathname: string;
+  simpleMode: boolean;
+  displayLabel: string;
+  onClick: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const Icon = item.icon;
+  const active = isNavHrefActive(item.href, pathname, searchParams.get("tab"));
+
+  return (
+    <Link
+      href={item.href}
+      onClick={onClick}
+      className={`flex items-center gap-3 px-3 ${simpleMode ? "py-3.5 text-base" : "py-2.5 text-sm"} min-h-[44px] rounded-lg transition-colors ${
+        active ? "bg-blue-600 text-white font-medium" : "text-slate-200 hover:bg-slate-800 hover:text-white"
+      }`}
+    >
+      <Icon className={`${simpleMode ? "w-5 h-5" : "w-4 h-4"} shrink-0`} />
+      <span>{displayLabel}</span>
+    </Link>
+  );
+}
+
+function MobileNavItemLink({
+  item,
+  pathname,
+  displayLabel,
+}: {
+  item: NavItem;
+  pathname: string;
+  displayLabel: string;
+}) {
+  const searchParams = useSearchParams();
+  const Icon = item.icon;
+  const active = isNavHrefActive(item.href, pathname, searchParams.get("tab"));
+
+  return (
+    <Link
+      href={item.href}
+      className={`flex flex-col items-center justify-center py-2 min-h-[56px] text-[11px] font-medium ${
+        active ? "text-blue-600" : "text-slate-600 hover:text-slate-900"
+      }`}
+    >
+      <Icon className="w-5 h-5 mb-0.5" />
+      <span className="truncate max-w-full px-1">{displayLabel}</span>
+    </Link>
+  );
 }
 
 const CUSTOMER_NAV: NavItem[] = [
@@ -149,14 +221,6 @@ export function AppShell({
     ? RETAILER_NAV
     : CUSTOMER_NAV;
 
-  function isNavActive(href: string) {
-    const baseHref = href.split("?")[0];
-    if (href.includes("?tab=orders")) {
-      return pathname === "/shopping-lists" && typeof window !== "undefined" && window.location.search.includes("tab=orders");
-    }
-    return pathname === baseHref || (baseHref !== "/" && pathname.startsWith(baseHref + "/"));
-  }
-
   return (
     <div
       data-theme={isIntelligence ? "intelligence" : "operational"}
@@ -208,26 +272,21 @@ export function AppShell({
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {primaryItems.map((item) => {
-            const Icon = item.icon;
-            const active = isNavActive(item.href);
-            const displayLabel = item.labelKey ? t(item.labelKey, item.label) : item.label;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm transition-colors ${
-                  active
-                    ? "bg-blue-600 text-white font-medium"
-                    : "text-slate-200 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{displayLabel}</span>
-              </Link>
-            );
-          })}
+          <Suspense fallback={null}>
+            {primaryItems.map((item) => {
+              const displayLabel = item.labelKey ? t(item.labelKey, item.label) : item.label;
+              return (
+                <NavItemLink
+                  key={item.href}
+                  item={item}
+                  pathname={pathname}
+                  simpleMode={simpleMode}
+                  displayLabel={displayLabel}
+                  onClick={() => setMobileOpen(false)}
+                />
+              );
+            })}
+          </Suspense>
 
           {(isRetailerView || isAdminView) && (
             <div className="pt-3 mt-3 border-t border-slate-800">
@@ -448,23 +507,19 @@ export function AppShell({
           aria-label="Customer bottom navigation"
           className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 grid grid-cols-5"
         >
-          {CUSTOMER_NAV.map((item) => {
-            const Icon = item.icon;
-            const active = isNavActive(item.href);
-            const displayLabel = item.labelKey ? t(item.labelKey, item.label) : item.label;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex flex-col items-center justify-center py-2 min-h-[56px] text-[11px] font-medium ${
-                  active ? "text-blue-600" : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Icon className="w-5 h-5 mb-0.5" />
-                <span className="truncate max-w-full px-1">{displayLabel}</span>
-              </Link>
-            );
-          })}
+          <Suspense fallback={null}>
+            {CUSTOMER_NAV.map((item) => {
+              const displayLabel = item.labelKey ? t(item.labelKey, item.label) : item.label;
+              return (
+                <MobileNavItemLink
+                  key={item.href}
+                  item={item}
+                  pathname={pathname}
+                  displayLabel={displayLabel}
+                />
+              );
+            })}
+          </Suspense>
         </nav>
       )}
     </div>

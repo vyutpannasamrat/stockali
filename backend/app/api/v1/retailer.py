@@ -141,6 +141,32 @@ class StoreCreateBody(BaseModel):
     contact_phone: str = "+91-80-4100-0000"
 
 
+@router.get("/stores")
+async def list_retailer_stores(
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return stores owned by or assigned to the authenticated retailer/staff (all stores for admin)."""
+    accessible = await get_accessible_store_ids(db, current_user)
+    stmt = select(Store).order_by(Store.name.asc())
+    if accessible is not None:
+        if not accessible:
+            return []
+        stmt = stmt.where(Store.id.in_(accessible))
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": str(st.id),
+            "name": st.name,
+            "region": st.region,
+            "store_type": st.store_type,
+            "address": st.address,
+            "is_active": st.is_active,
+        }
+        for st in rows
+    ]
+
+
 @router.post("/stores", status_code=status.HTTP_201_CREATED)
 async def create_retailer_store(
     body: StoreCreateBody,

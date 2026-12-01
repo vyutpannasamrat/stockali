@@ -10,6 +10,7 @@ import { isIntelligenceRoute } from "../lib/theme";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/marketplace",
   useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 function I18nProbe() {

@@ -21,6 +21,8 @@ export default function AccountPage() {
   const [notifs, setNotifs] = useState<any[]>([]);
   const [otpTarget, setOtpTarget] = useState("");
   const [otpChannel, setOtpChannel] = useState<"email" | "phone">("email");
+  const [locLabel, setLocLabel] = useState("Home");
+  const [locAddress, setLocAddress] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -189,10 +191,57 @@ export default function AccountPage() {
               <div className="font-semibold text-slate-700 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-rose-600" /> Saved Locations
               </div>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  aria-label="Location label"
+                  value={locLabel}
+                  onChange={(e) => setLocLabel(e.target.value)}
+                  className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                >
+                  <option value="Home">Home</option>
+                  <option value="Work">Work</option>
+                  <option value="Other">Other</option>
+                </select>
+                <input
+                  type="text"
+                  value={locAddress}
+                  onChange={(e) => setLocAddress(e.target.value)}
+                  placeholder="Enter neighborhood or address..."
+                  className="flex-1 min-w-[160px] border border-slate-200 rounded-lg px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!locAddress.trim() || !profile) return;
+                    const updated = [...(profile.saved_locations || []), { label: locLabel, address: locAddress.trim() }];
+                    await updateCustomerProfile({ saved_locations: updated });
+                    setProfile({ ...profile, saved_locations: updated });
+                    setLocAddress("");
+                    setStatusMsg("Saved location added.");
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold"
+                >
+                  Save Location
+                </button>
+              </div>
               {(profile.saved_locations || []).map((loc: any, i: number) => (
-                <div key={i} className="p-2 rounded bg-slate-50 border border-slate-200 flex justify-between">
-                  <span className="font-semibold">{loc.label}</span>
-                  <span className="text-slate-500">{loc.address}</span>
+                <div key={i} className="p-2 rounded bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold">{loc.label}</span>{" "}
+                    <span className="text-slate-500">{loc.address}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const updated = (profile.saved_locations || []).filter((_: any, idx: number) => idx !== i);
+                      await updateCustomerProfile({ saved_locations: updated });
+                      setProfile({ ...profile, saved_locations: updated });
+                      setStatusMsg("Saved location removed.");
+                    }}
+                    className="text-rose-600 hover:underline font-medium"
+                  >
+                    Remove
+                  </button>
                 </div>
               ))}
               <div className="pt-2">

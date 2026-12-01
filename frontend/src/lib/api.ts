@@ -625,3 +625,18 @@ export async function sendReadyPickupReminders(minAgeMinutes = 120) {
   });
   return res.data;
 }
+
+export async function getRetailerStores() {
+  const res = await api.get("/api/v1/retailer/stores");
+  return res.data;
+}
+
+export async function linkRetailerCatalogProduct(payload: {
+  store_id: string;
+  product_id: string;
+  current_stock: number;
+  reorder_point?: number;
+}) {
+  const res = await api.post("/api/v1/retailer/catalog/link", payload);
+  return res.data;
+}

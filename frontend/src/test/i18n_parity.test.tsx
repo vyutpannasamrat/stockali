@@ -14,6 +14,7 @@ import { ResearchDisclaimer } from "../components/synthetic-badge";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/forecasts",
   useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe("STOCKALI EN / TE / HI / PA Localization Parity & Workflows", () => {

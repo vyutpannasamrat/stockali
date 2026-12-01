@@ -1,15 +1,26 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Save, ShoppingCart } from "lucide-react";
+import { Plus, Save, ShoppingCart } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { getInventory, getStores, recordSale, updateInventory } from "@/lib/api";
+import {
+  getApiErrorMessage,
+  getInventory,
+  getProducts,
+  getRetailerStores,
+  linkRetailerCatalogProduct,
+  recordSale,
+  updateInventory,
+} from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 export default function InventoryPage() {
   const { t } = useI18n();
   const [stores, setStores] = useState<any[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<any[]>([]);
   const [storeId, setStoreId] = useState("");
+  const [newProductId, setNewProductId] = useState("");
+  const [newProductStock, setNewProductStock] = useState(25);
   const [items, setItems] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [query, setQuery] = useState("");
@@ -21,17 +32,39 @@ export default function InventoryPage() {
   async function loadStores() {
     setErr(null);
     try {
-      const st = await getStores();
+      const [st, prods] = await Promise.all([getRetailerStores(), getProducts({ limit: 100 })]);
       setStores(st);
+      setCatalogProducts(prods);
+      if (prods.length > 0) setNewProductId(prods[0].id);
       if (st.length > 0) {
         setStoreId(st[0].id);
         await loadInv(st[0].id);
       } else {
+        setErr("No stores are currently assigned to your retailer account.");
         setLoading(false);
       }
-    } catch {
-      setErr("Unable to load stores. Please try again.");
+    } catch (e: any) {
+      setErr(getApiErrorMessage(e, "Unable to load your stores. Sign in as a retailer or admin."));
       setLoading(false);
+    }
+  }
+
+  async function handleLinkProduct(e: React.FormEvent) {
+    e.preventDefault();
+    if (!storeId || !newProductId) return;
+    setMsg(null);
+    setErr(null);
+    try {
+      await linkRetailerCatalogProduct({
+        store_id: storeId,
+        product_id: newProductId,
+        current_stock: Number(newProductStock) || 0,
+        reorder_point: 10,
+      });
+      setMsg("Product added/linked to store inventory.");
+      await loadInv(storeId, statusFilter, query);
+    } catch (e: any) {
+      setErr(getApiErrorMessage(e, "Failed to add product to store."));
     }
   }
 
@@ -132,6 +165,41 @@ export default function InventoryPage() {
           Apply
         </button>
       </div>
+
+      {storeId && catalogProducts.length > 0 && (
+        <form onSubmit={handleLinkProduct} className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center">
+          <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+            <Plus className="w-4 h-4 text-blue-600" /> Add Product to Store
+          </span>
+          <select
+            aria-label="Select catalog product to add"
+            value={newProductId}
+            onChange={(e) => setNewProductId(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white flex-1 min-w-[220px]"
+          >
+            {catalogProducts.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.sku})
+              </option>
+            ))}
+          </select>
+          <input
+            aria-label="Initial stock quantity"
+            type="number"
+            min={0}
+            value={newProductStock}
+            onChange={(e) => setNewProductStock(Number(e.target.value))}
+            className="w-28 px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            placeholder="Stock"
+          />
+          <button
+            type="submit"
+            className="min-h-[40px] px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
+          >
+            Add / Link Product
+          </button>
+        </form>
+      )}
 
       {msg && (
         <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">

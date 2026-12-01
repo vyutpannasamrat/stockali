@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ClipboardList, PackageCheck, Plus, Send } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
@@ -20,6 +21,14 @@ import {
   submitShoppingList,
   updateShoppingList,
 } from "@/lib/api";
+
+function ShoppingTabSync({ onTab }: { onTab: (t: "lists" | "orders") => void }) {
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    onTab(searchParams.get("tab") === "orders" ? "orders" : "lists");
+  }, [searchParams, onTab]);
+  return null;
+}
 
 export default function ShoppingListsPage() {
   const { t } = useI18n();
@@ -94,6 +103,9 @@ export default function ShoppingListsPage() {
       title={activeTab === "orders" ? t("shopping.ordersTitle") : t("shopping.title")}
       subtitle="Build a store list, submit for pickup, and pay directly at the shop"
     >
+      <Suspense fallback={null}>
+        <ShoppingTabSync onTab={setActiveTab} />
+      </Suspense>
       <div className="flex gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Shopping and orders tabs">
         <button
           type="button"
