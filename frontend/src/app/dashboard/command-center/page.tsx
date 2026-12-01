@@ -45,22 +45,31 @@ export default function CommandCenterPage() {
   const [runningPipeline, setRunningPipeline] = useState(false);
   const [pipelineMsg, setPipelineMsg] = useState<string | null>(null);
 
-  const loadData = () => {
-    Promise.all([
+  const loadData = async () => {
+    setErr(null);
+    const results = await Promise.allSettled([
       getAbcXyz(),
       getInventoryHealth(),
       getAnomalies(),
       getObservabilityStatus(),
       getSparkReconciliation(),
-    ])
-      .then(([a, h, an, o, r]) => {
-        setAbc(a);
-        setHealth(h);
-        setAnomalies(an);
-        setObs(o);
-        setRecon(r);
-      })
-      .catch(() => setErr("Sign in as retailer1 or admin1 on /login to load live DS & Big Data telemetry."));
+    ]);
+    const [a, h, an, o, r] = results;
+    if (a.status === "fulfilled") setAbc(a.value);
+    if (h.status === "fulfilled") setHealth(h.value);
+    if (an.status === "fulfilled") setAnomalies(an.value);
+    if (o.status === "fulfilled") setObs(o.value);
+    if (r.status === "fulfilled") setRecon(r.value);
+
+    const rejected = results.filter((res): res is PromiseRejectedResult => res.status === "rejected");
+    const hasAuthErr = rejected.some(
+      (res) => res.reason?.response?.status === 401 || res.reason?.response?.status === 403
+    );
+    if (hasAuthErr) {
+      setErr("Sign in as retailer1 or admin1 on /login to load live DS & Big Data telemetry.");
+    } else if (rejected.length === results.length) {
+      setErr("Unable to load telemetry services right now. Please retry.");
+    }
   };
 
   useEffect(() => {

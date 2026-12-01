@@ -1,4 +1,6 @@
 """V3 Data Engineering Observatory & Outbox API endpoints."""
+import asyncio
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,32 +32,49 @@ router = APIRouter()
 @router.get("/status")
 async def get_observability_status(db: AsyncSession = Depends(get_db)):
     """Return live MinIO, Kafka, Apicurio Registry, Outbox, PipelineRun, DQ, Lineage, and DLQ status."""
-    minio_status: dict = {"connected": False, "buckets": {}}
-    try:
-        for b in MEDALLION_BUCKETS:
-            objs = list_medallion_objects(b)
-            minio_status["buckets"][b] = {
-                "object_count": len(objs),
-                "total_bytes": sum(o["size_bytes"] for o in objs),
-                "sample_keys": [o["key"] for o in objs[:6]],
-            }
-        minio_status["connected"] = True
-    except Exception as exc:
-        minio_status["error"] = str(exc)
+    async def _probe_minio() -> dict:
+        status: dict = {"connected": False, "buckets": {}}
+        try:
+            def _fetch():
+                buckets = {}
+                for b in MEDALLION_BUCKETS:
+                    objs = list_medallion_objects(b)
+                    buckets[b] = {
+                        "object_count": len(objs),
+                        "total_bytes": sum(o["size_bytes"] for o in objs),
+                        "sample_keys": [o["key"] for o in objs[:6]],
+                    }
+                return buckets
 
-    kafka_status: dict = {"connected": False, "partitions": []}
-    try:
-        kafka_status["partitions"] = get_kafka_topic_lag()
-        kafka_status["connected"] = True
-    except Exception as exc:
-        kafka_status["error"] = str(exc)
+            status["buckets"] = await asyncio.wait_for(asyncio.to_thread(_fetch), timeout=1.5)
+            status["connected"] = True
+        except Exception as exc:
+            status["error"] = str(exc)
+        return status
 
-    apicurio_status: dict = {"connected": False, "artifacts": []}
-    try:
-        apicurio_status["artifacts"] = list_registered_artifacts()
-        apicurio_status["connected"] = True
-    except Exception as exc:
-        apicurio_status["error"] = str(exc)
+    async def _probe_kafka() -> dict:
+        status: dict = {"connected": False, "partitions": []}
+        try:
+            status["partitions"] = await asyncio.wait_for(asyncio.to_thread(get_kafka_topic_lag), timeout=1.0)
+            status["connected"] = True
+        except Exception as exc:
+            status["error"] = str(exc)
+        return status
+
+    async def _probe_apicurio() -> dict:
+        status: dict = {"connected": False, "artifacts": []}
+        try:
+            status["artifacts"] = await asyncio.wait_for(asyncio.to_thread(list_registered_artifacts), timeout=1.0)
+            status["connected"] = True
+        except Exception as exc:
+            status["error"] = str(exc)
+        return status
+
+    minio_status, kafka_status, apicurio_status = await asyncio.gather(
+        _probe_minio(),
+        _probe_kafka(),
+        _probe_apicurio(),
+    )
 
     outbox_rows = (
         await db.execute(select(OutboxEvent.status, func.count(OutboxEvent.id)).group_by(OutboxEvent.status))
@@ -77,10 +96,25 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
 
     spark_runs = [r for r in runs if r.pipeline_name.startswith("spark_")]
     spark_streaming_lag: list[dict] = []
-    try:
-        spark_streaming_lag = get_kafka_topic_lag(group_id="stockali-spark-streaming")
-    except Exception:
-        spark_streaming_lag = []
+    if kafka_status["connected"]:
+        try:
+            spark_streaming_lag = await asyncio.wait_for(
+                asyncio.to_thread(get_kafka_topic_lag, group_id="stockali-spark-streaming"),
+                timeout=3.0,
+            )
+        except Exception:
+            spark_streaming_lag = []
+
+    gold_spark_count = 0
+    if minio_status["connected"]:
+        try:
+            gold_spark_objs = await asyncio.wait_for(
+                asyncio.to_thread(list_medallion_objects, GOLD_BUCKET, "spark/"),
+                timeout=3.0,
+            )
+            gold_spark_count = len(gold_spark_objs)
+        except Exception:
+            gold_spark_count = 0
 
     spark_status = {
         "engine": "apache-spark-4.3.0",
@@ -89,7 +123,7 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
         "streaming_consumer_group": "stockali-spark-streaming",
         "streaming_partitions": len(spark_streaming_lag),
         "silver_batch_objects": len(minio_status["buckets"].get(SILVER_BUCKET, {}).get("sample_keys", [])),
-        "gold_spark_objects": len(list_medallion_objects(GOLD_BUCKET, prefix="spark/")) if minio_status["connected"] else 0,
+        "gold_spark_objects": gold_spark_count,
     }
 
     return {

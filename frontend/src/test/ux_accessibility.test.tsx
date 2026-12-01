@@ -6,6 +6,7 @@ import { AppShell } from "../components/layout/AppShell";
 import { ConfirmDialog, EmptyState, ErrorBanner } from "../components/ui/FeedbackStates";
 import { getApiErrorMessage, isForbiddenError } from "../lib/api";
 import { isIntelligenceRoute } from "../lib/theme";
+import LoginPage from "../app/login/page";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/marketplace",
@@ -202,5 +203,31 @@ describe("STOCKALI UX Simplification & Accessibility", () => {
       </I18nProvider>
     );
     expect(container.querySelector('[data-theme="operational"]')).toBeTruthy();
+  });
+
+  it("populates username and masked password for all demo accounts and supports show/hide toggle", () => {
+    render(
+      <I18nProvider>
+        <LoginPage />
+      </I18nProvider>
+    );
+
+    const usernameInput = screen.getByLabelText("Username") as HTMLInputElement;
+    const passwordInput = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(passwordInput.type).toBe("password");
+
+    for (const demoUser of ["customer1", "retailer1", "admin1"]) {
+      fireEvent.click(screen.getByRole("button", { name: demoUser }));
+      expect(usernameInput.value).toBe(demoUser);
+      expect(passwordInput.value).toBe("stockali123");
+      expect(passwordInput.type).toBe("password");
+      expect(localStorage.getItem("stockali_token")).toBeNull();
+    }
+
+    const toggleBtn = screen.getByRole("button", { name: "Show password" });
+    fireEvent.click(toggleBtn);
+    expect(passwordInput.type).toBe("text");
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(passwordInput.type).toBe("password");
   });
 });

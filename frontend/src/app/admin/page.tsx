@@ -40,6 +40,7 @@ export default function AdminPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
     title: string;
@@ -48,6 +49,7 @@ export default function AdminPage() {
   } | null>(null);
 
   async function loadAll() {
+    setLoading(true);
     setError(null);
     setForbidden(false);
     const h = await getHealth().catch(() => null);
@@ -63,15 +65,17 @@ export default function AdminPage() {
         getAdminAuditLogs(),
       ]);
       setOverview(ov);
-      setVerifications(vr);
-      setPendingRetailers(pr);
-      setStaleItems(st);
+      setVerifications(Array.isArray(vr) ? vr : []);
+      setPendingRetailers(Array.isArray(pr) ? pr : []);
+      setStaleItems(Array.isArray(st) ? st : Array.isArray(st?.items) ? st.items : []);
       setCatalogDq(dq);
-      setSupportReqs(sp);
-      setAuditLogs(al);
+      setSupportReqs(Array.isArray(sp) ? sp : []);
+      setAuditLogs(Array.isArray(al) ? al : []);
     } catch (e: any) {
       setForbidden(isForbiddenError(e));
       setError(getApiErrorMessage(e, "Administrator role required. Sign in as admin1 on /login."));
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -130,6 +134,13 @@ export default function AdminPage() {
 
       {tab === "overview" && (
         <div className="space-y-4">
+          {loading && !overview && (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-24 bg-slate-200 rounded-xl animate-pulse" />
+              ))}
+            </div>
+          )}
           {health && (
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
               <div className="flex items-center justify-between">

@@ -48,8 +48,8 @@ SCALE_PRESETS: dict[str, ScaleConfig] = {
     "medium": ScaleConfig(
         scale="medium",
         max_states=8,
-        max_localities=160,
-        target_stores=250,
+        max_localities=200,
+        target_stores=280,
         target_products=500,
         listings_per_store=(28, 40),
         batches_per_listing=(1, 2),

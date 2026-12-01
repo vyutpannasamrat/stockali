@@ -70,7 +70,7 @@ services:
         condition: service_healthy
     networks:
       - stockali_qa_net
-    command: pnpm dev
+    command: sh -c "pnpm build && pnpm start"
 
 volumes:
   qa_postgres_data:

@@ -211,6 +211,20 @@ INDIA_GEO_CATALOG: tuple[CitySpec, ...] = (
             ("Chheharta", "low"), ("GT Road Amritsar", "low"),
         ),
     ),
+    CitySpec(
+        "PB", "Punjab", "Jalandhar", "PB-JUC", "Jalandhar", "tier1", 31.3260, 75.5762, "144",
+        (
+            ("Model Town Jalandhar", "high"), ("Urban Estate Phase 1", "high"), ("Adarsh Nagar", "medium"),
+            ("Nakodar Road", "medium"), ("Jalandhar Cantt", "medium"), ("GT Road Jalandhar", "low"),
+        ),
+    ),
+    CitySpec(
+        "PB", "Punjab", "Kapurthala", "PB-PGW", "Phagwara", "tier2", 31.2240, 75.7708, "144",
+        (
+            ("Model Town Phagwara", "high"), ("Hargobind Nagar", "high"), ("Law Gate", "high"),
+            ("Chaheru", "medium"), ("Banga Road", "medium"), ("GT Road Phagwara", "low"),
+        ),
+    ),
     # 8. Delhi
     CitySpec(
         "DL", "Delhi", "New Delhi", "DL-ND", "New Delhi", "metro", 28.6139, 77.2090, "110",

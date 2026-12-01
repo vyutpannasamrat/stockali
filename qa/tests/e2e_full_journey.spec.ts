@@ -6,7 +6,7 @@ const TEAM_PASS = process.env.QA_TEAM_PASSWORD || "Qa_Team_Isolated_2026!";
 async function uiLogin(page: Page, username: string, password: string) {
   await page.goto("/login");
   await page.getByLabel(/username/i).fill(username);
-  await page.getByLabel(/password/i).fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.locator("form").getByRole("button", { name: /sign in/i }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 15_000 });
 }
@@ -15,7 +15,7 @@ test.describe("STOCKALI Complete E2E, Portals & Negative Flows", () => {
   test("1. Invalid login shows error & unauthenticated/customer RBAC blocks admin/retailer", async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel(/username/i).fill("team_customer_1");
-    await page.getByLabel(/password/i).fill("WrongPassword123!");
+    await page.getByLabel("Password", { exact: true }).fill("WrongPassword123!");
     await page.locator("form").getByRole("button", { name: /sign in/i }).click();
     await expect(page.locator("body")).toContainText(/invalid|incorrect|failed|401/i);
 
@@ -143,10 +143,12 @@ test.describe("STOCKALI Complete E2E, Portals & Negative Flows", () => {
     await page.goto("/shopping-lists?tab=orders");
     await expect(page.locator("body")).toContainText(/collected/i);
 
-    // Admin portal check
+    // Admin portal check (including Governance & DQ tab)
     await uiLogin(page, "team_admin_1", TEAM_PASS);
     await page.goto("/admin");
     await expect(page.getByRole("heading", { name: /admin/i })).toBeVisible();
+    await page.getByRole("button", { name: /governance/i }).click();
+    await expect(page.getByText(/Stale Inventory Monitor/i)).toBeVisible();
 
     // Retailer replenishment & intelligence routes check
     await uiLogin(page, "team_retailer_1", TEAM_PASS);

@@ -8,7 +8,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from botocore.client import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import settings
 
@@ -28,7 +28,7 @@ def get_s3_client():
         aws_secret_access_key=settings.minio_root_password,
         config=Config(
             signature_version="s3v4",
-            connect_timeout=2,
+            connect_timeout=1,
             read_timeout=5,
             retries={"max_attempts": 1},
         ),
@@ -87,7 +87,7 @@ def list_medallion_objects(bucket: str, prefix: str = "") -> list[dict[str, Any]
     s3 = get_s3_client()
     try:
         resp = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)
-    except ClientError:
+    except (ClientError, BotoCoreError, OSError):
         return []
     return [
         {
