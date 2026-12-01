@@ -1,0 +1,12 @@
+# STOCKALI — QA Bug Register
+
+| ID | Severity | Status | Component / File | Evidence & Root Cause | Resolution |
+|---|---|---|---|---|---|
+| `QA-BUG-01` | **Critical** | **FIXED** | `frontend/src/app/login/page.tsx` | `<label>` lacked `htmlFor`/`id` association; `getByLabel(/username/i)` timed out and screen readers couldn't map inputs | Added `htmlFor`/`id` (`login-username`, `login-password`, `login-role`); verified by Playwright E2E |
+| `QA-BUG-02` | **Critical** | **FIXED** | `frontend/src/app/shopping-lists/page.tsx`, `inventory/page.tsx` | axe-core flagged `label` & `select-name` critical violations on store/product/status `<select>`s and qty input | Added explicit `aria-label`s; re-verified `0` critical violations across 30 axe-core checks |
+| `QA-BUG-03` | **High** | **FIXED** | `backend/app/scripts/provision_team.py` | On a fresh 6-store DB, `provision_team.py` reassigned 3 of `retailer1`'s stores, breaking 4 existing `retailer1` tests (`403`) | Updated `provision_team.py` to skip `retailer1` stores and create 3 dedicated team stores when needed (`37/37` pytest pass) |
+| `QA-BUG-04` | **High** | **MITIGATED (Timeout) / OPEN (Async)** | `backend/app/lakehouse/storage.py`, `observability.py`, `graphx_service.py` | Synchronous `boto3` S3 client without timeouts stalled FastAPI's event loop when MinIO was offline (`test_e2e` login timeout) | Added `connect_timeout=2, read_timeout=5, max_attempts=1` in `storage.py`; offloading S3 reads via `asyncio.to_thread()` remains recommended |
+| `QA-BUG-05` | **Medium** | **FIXED** | `frontend/src/app/products/[id]/page.tsx` | `CITY_PRESETS` omitted `Pune` (present in `/map`), hiding Pune team stores on default product comparison | Added `Pune` preset (`18.5204, 73.8567`) |
+| `QA-BUG-06` | **Medium** | **OPEN** | `frontend/src/app/forecasts/page.tsx` | axe-core flagged `1` serious `color-contrast` violation on desktop/tablet/mobile | Documented in `QA_ACCESSIBILITY_REPORT.md` |
+| `QA-BUG-07` | **Medium** | **OPEN** | `frontend/src/app/inventory/page.tsx` | axe-core flagged `1` serious `scrollable-region-focusable` violation on tablet/mobile table wrapper | Add `tabIndex={0}` to overflow table container |
+| `QA-BUG-08` | **Low** | **OPEN** | `backend/tests/test_spark_phase2.py` | `test_observability_includes_spark_and_reconciliation` depends on live Spark/MinIO profile (`--profile spark`) | Not run in core 3-service QA stack (`qa_db`, `qa_backend`, `qa_frontend`) |

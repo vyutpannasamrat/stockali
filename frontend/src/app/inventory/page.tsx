@@ -163,6 +163,7 @@ export default function InventoryPage() {
     >
       <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap gap-3 items-center">
         <select
+          aria-label="Select store"
           value={storeId}
           onChange={(e) => {
             setStoreId(e.target.value);
@@ -178,6 +179,7 @@ export default function InventoryPage() {
         </select>
 
         <select
+          aria-label="Filter stock status"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);

@@ -1,0 +1,81 @@
+# Isolated QA Infrastructure (completely separate from demo DB/containers)
+# Frontend: localhost:3001 | Backend: localhost:8001 | PostgreSQL: localhost:5433
+
+services:
+  qa_db:
+    image: postgis/postgis:16-3.5
+    container_name: stockali_qa_db
+    env_file: .env.qa
+    environment:
+      POSTGRES_DB: ${QA_POSTGRES_DB}
+      POSTGRES_USER: ${QA_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${QA_POSTGRES_PASSWORD}
+    volumes:
+      - qa_postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${QA_POSTGRES_USER} -d ${QA_POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - stockali_qa_net
+
+  qa_backend:
+    image: stockali-backend:latest
+    container_name: stockali_qa_backend
+    env_file: .env.qa
+    environment:
+      DATABASE_URL: ${QA_DATABASE_URL}
+      SECRET_KEY: ${QA_SECRET_KEY}
+      ALGORITHM: ${QA_ALGORITHM}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${QA_ACCESS_TOKEN_EXPIRE_MINUTES}
+      ENVIRONMENT: ${QA_ENVIRONMENT}
+      CORS_ORIGINS: ${QA_CORS_ORIGINS}
+      DATA_IS_SYNTHETIC: ${QA_DATA_IS_SYNTHETIC}
+      RANDOM_SEED: ${QA_RANDOM_SEED}
+      TEAM_DEFAULT_PASSWORD: ${QA_TEAM_PASSWORD}
+    volumes:
+      - ./backend:/app
+      - ./data:/data:ro
+    ports:
+      - "8001:8000"
+    depends_on:
+      qa_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - stockali_qa_net
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  qa_frontend:
+    image: stockali-frontend:latest
+    container_name: stockali_qa_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8001
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - qa_frontend_next:/app/.next
+    ports:
+      - "3001:3000"
+    depends_on:
+      qa_backend:
+        condition: service_healthy
+    networks:
+      - stockali_qa_net
+    command: pnpm dev
+
+volumes:
+  qa_postgres_data:
+  qa_frontend_next:
+
+networks:
+  stockali_qa_net:
+    driver: bridge

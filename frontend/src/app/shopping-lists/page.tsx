@@ -158,6 +158,7 @@ export default function ShoppingListsPage() {
             className="border border-slate-200 rounded-lg px-2.5 py-2"
           />
           <select
+            aria-label="Select store for shopping list"
             value={storeId}
             onChange={(e) => setStoreId(e.target.value)}
             className="border border-slate-200 rounded-lg px-2.5 py-2"
@@ -169,6 +170,7 @@ export default function ShoppingListsPage() {
             ))}
           </select>
           <select
+            aria-label="Select product for shopping list"
             value={productId}
             onChange={(e) => setProductId(e.target.value)}
             className="border border-slate-200 rounded-lg px-2.5 py-2"
@@ -180,6 +182,7 @@ export default function ShoppingListsPage() {
             ))}
           </select>
           <input
+            aria-label="Item quantity"
             type="number"
             min={1}
             max={50}

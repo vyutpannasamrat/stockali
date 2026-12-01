@@ -1,6 +1,11 @@
 .env
 .env.production
+.env.qa
 backups/
+qa/node_modules/
+qa/playwright-report/
+qa/test-results/
+qa/artifacts/
 .venv/
 __pycache__/
 *.pyc

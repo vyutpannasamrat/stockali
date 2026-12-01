@@ -26,7 +26,12 @@ def get_s3_client():
         endpoint_url=settings.minio_endpoint,
         aws_access_key_id=settings.minio_root_user,
         aws_secret_access_key=settings.minio_root_password,
-        config=Config(signature_version="s3v4"),
+        config=Config(
+            signature_version="s3v4",
+            connect_timeout=2,
+            read_timeout=5,
+            retries={"max_attempts": 1},
+        ),
         region_name="us-east-1",
     )
 

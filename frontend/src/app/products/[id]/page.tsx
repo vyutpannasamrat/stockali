@@ -21,6 +21,7 @@ const CITY_PRESETS = [
   { label: "Chennai", lat: 13.0827, lon: 80.2707 },
   { label: "Mumbai", lat: 19.076, lon: 72.8777 },
   { label: "New Delhi", lat: 28.6139, lon: 77.209 },
+  { label: "Pune", lat: 18.5204, lon: 73.8567 },
 ];
 
 export default function ProductDetailPage() {

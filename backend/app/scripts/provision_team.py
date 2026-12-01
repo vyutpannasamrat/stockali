@@ -123,26 +123,99 @@ async def _ensure_store_intelligence_rows(db, store: Store) -> None:
             )
 
 
+async def _create_team_store(db, owner: User, idx: int) -> Store:
+    """Create a dedicated verified store with products for a team retailer without touching retailer1 stores."""
+    from decimal import Decimal
+    from geoalchemy2.elements import WKTElement
+    from app.models import PriceRecord, Product, StoreProduct, StoreVerification
+
+    city_specs = [
+        ("Namma Provisions - Viman Nagar", "West", "Pune", 18.5679, 73.9143),
+        ("Sunrise Daily Needs - Ranjit Avenue", "North", "Amritsar", 31.6520, 74.8615),
+        ("Metro General Stores - Juhu", "West", "Mumbai", 19.0988, 72.8264),
+    ]
+    name, region, city, lat, lon = city_specs[idx % len(city_specs)]
+    st = Store(
+        owner_id=owner.id,
+        name=name,
+        region=region,
+        store_type="kirana",
+        address=f"Team Store Road, {city}",
+        operating_hours="08:00 - 22:00",
+        contact_phone=f"+91-980000010{idx + 1}",
+        pickup_supported=True,
+        is_active=True,
+        latitude=lat,
+        longitude=lon,
+        location=WKTElement(f"POINT({lon} {lat})", srid=4326),
+        is_synthetic=True,
+    )
+    db.add(st)
+    await db.flush()
+    db.add(
+        StoreVerification(
+            store_id=st.id,
+            business_category="Groceries & Kirana",
+            opening_hours="08:00 - 22:00",
+            contact_phone=st.contact_phone,
+            status="verified",
+            verification_badge_note="Verified team QA store.",
+        )
+    )
+    prods = (await db.execute(select(Product).order_by(Product.created_at.asc()).limit(10))).scalars().all()
+    for p_idx, prod in enumerate(prods):
+        stock = 4 if p_idx < 3 else 18
+        db.add(
+            StoreProduct(
+                store_id=st.id,
+                product_id=prod.id,
+                current_stock=stock,
+                reserved_stock=0,
+                reorder_point=8,
+                safety_stock=5,
+                max_stock_level=60,
+                lead_time_days=3,
+                is_active=True,
+                is_synthetic=True,
+            )
+        )
+        db.add(
+            PriceRecord(
+                store_id=st.id,
+                product_id=prod.id,
+                selling_price=Decimal(str(prod.unit_price or 100)),
+                purchase_cost=Decimal(str(prod.unit_cost or 65)),
+                min_acceptable_price=Decimal(str(prod.unit_cost or 65)),
+                discount_pct=0.0,
+                is_published=True,
+            )
+        )
+    await db.flush()
+    return st
+
+
 async def provision_team(password: str) -> None:
     async with AsyncSessionLocal() as db:
         from app.models import StoreProduct
         from sqlalchemy import func
 
-        # Prefer stores that have inventory so each team retailer has live products/operations
-        store_rows = (
-            await db.execute(
-                select(Store)
-                .join(StoreProduct, StoreProduct.store_id == Store.id)
-                .group_by(Store.id)
-                .order_by(func.count(StoreProduct.id).desc(), Store.created_at.asc())
-                .limit(20)
-            )
-        ).scalars().all()
-        if not store_rows:
-            store_rows = (await db.execute(select(Store).order_by(Store.created_at.asc()).limit(10))).scalars().all()
+        ret1 = (await db.execute(select(User).where(User.username == "retailer1"))).scalar_one_or_none()
+        ret1_id = ret1.id if ret1 else None
 
-        # Keep first store for retailer1; assign subsequent stores to team_retailer_1..3 if they own none
-        candidate_idx = 1 if len(store_rows) > 3 else 0
+        # Only consider stores not owned by retailer1 so existing demo/test stores remain untouched
+        stmt = (
+            select(Store)
+            .join(StoreProduct, StoreProduct.store_id == Store.id)
+            .group_by(Store.id)
+            .order_by(func.count(StoreProduct.id).desc(), Store.created_at.asc())
+            .limit(20)
+        )
+        if ret1_id is not None:
+            stmt = stmt.where(Store.owner_id != ret1_id)
+        store_rows = (await db.execute(stmt)).scalars().all()
+
+        candidate_idx = 0
+        team_ret_idx = 0
 
         for spec in TEAM_SPEC:
             uname = spec["username"]
@@ -165,12 +238,16 @@ async def provision_team(password: str) -> None:
                 existing_owned = (
                     await db.execute(select(Store).where(Store.owner_id == user.id))
                 ).scalars().all()
-                if not existing_owned and candidate_idx < len(store_rows):
-                    st = store_rows[candidate_idx]
-                    st.owner_id = user.id
+                if not existing_owned:
+                    if candidate_idx < len(store_rows):
+                        st = store_rows[candidate_idx]
+                        st.owner_id = user.id
+                        candidate_idx += 1
+                    else:
+                        st = await _create_team_store(db, user, team_ret_idx)
                     existing_owned = [st]
                     print(f"          assigned store {st.name} ({st.id}) -> {uname}")
-                    candidate_idx += 1
+                team_ret_idx += 1
                 for owned_store in existing_owned:
                     await _ensure_store_intelligence_rows(db, owned_store)
 

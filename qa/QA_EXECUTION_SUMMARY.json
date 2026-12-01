@@ -1,0 +1,49 @@
+{
+  "branch": "qa/automated-testing",
+  "qa_environment": {
+    "frontend_url": "http://localhost:3001",
+    "backend_url": "http://localhost:8001",
+    "database": "postgresql+asyncpg://stockali_qa@qa_db:5432/stockali_qa",
+    "isolated_from_demo": true
+  },
+  "suites": {
+    "backend_pytest": {
+      "executed": 37,
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0,
+      "duration_seconds": 111.25
+    },
+    "playwright_e2e_and_a11y": {
+      "executed": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "duration_minutes": 4.2
+    },
+    "axe_core_matrix": {
+      "checks": 30,
+      "horizontal_overflows": 0,
+      "critical_violations": 0,
+      "serious_violations": 5
+    },
+    "k6_load": {
+      "vus": 5,
+      "duration": "20s",
+      "requests": 1476,
+      "rps": 61.14,
+      "error_rate_pct": 0.0,
+      "p50_ms": 6.34,
+      "p90_ms": 14.68,
+      "p95_ms": 18.74
+    },
+    "lighthouse": [
+      { "route": "/login", "perf": 86, "a11y": 100, "lcp_ms": 975, "cls": 0 },
+      { "route": "/marketplace", "perf": 79, "a11y": 98, "lcp_ms": 2367, "cls": 0.005 },
+      { "route": "/map", "perf": 49, "a11y": 100, "lcp_ms": 8828, "cls": 0.239 },
+      { "route": "/forecasts", "perf": 71, "a11y": 96, "lcp_ms": 1583, "cls": 0.276 }
+    ]
+  },
+  "defects_fixed": ["QA-BUG-01", "QA-BUG-02", "QA-BUG-03", "QA-BUG-05"],
+  "defects_mitigated_or_open": ["QA-BUG-04", "QA-BUG-06", "QA-BUG-07", "QA-BUG-08"]
+}

@@ -96,8 +96,9 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Username</label>
+            <label htmlFor="login-username" className="block text-xs font-medium text-slate-700 mb-1">Username</label>
             <input
+              id="login-username"
               type="text"
               required
               value={username}
@@ -107,8 +108,9 @@ export default function LoginPage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
+            <label htmlFor="login-password" className="block text-xs font-medium text-slate-700 mb-1">Password</label>
             <input
+              id="login-password"
               type="password"
               required
               value={password}
@@ -119,8 +121,9 @@ export default function LoginPage() {
           </div>
           {mode === "register" && (
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
+              <label htmlFor="login-role" className="block text-xs font-medium text-slate-700 mb-1">Role</label>
               <select
+                id="login-role"
                 value={role}
                 onChange={(e) => setRole(e.target.value as "customer" | "retailer")}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
