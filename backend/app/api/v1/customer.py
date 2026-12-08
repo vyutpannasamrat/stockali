@@ -23,6 +23,7 @@ from app.models import (
     User,
 )
 from app.models.platform_v3 import (
+    AuditLog,
     CustomerProfile,
     Notification,
     PickupRequest,
@@ -32,6 +33,7 @@ from app.models.platform_v3 import (
     ShoppingListItem,
     StoreHighlight,
     StoreVerification,
+    SupportRequest,
 )
 from app.streaming.outbox import enqueue_outbox_event, flush_outbox
 from app.streaming.pipeline import PICKUP_TOPIC
@@ -833,3 +835,49 @@ async def cancel_restock_subscription(
     rr.status = "cancelled"
     await db.commit()
     return {"id": str(rr.id), "status": rr.status}
+
+
+class ListingReportBody(BaseModel):
+    store_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    reason: str = Field(..., min_length=3, max_length=120)
+    details: str = Field(..., min_length=5, max_length=1000)
+
+
+@router.post("/reports", status_code=status.HTTP_201_CREATED)
+async def report_store_or_listing(
+    body: ListingReportBody,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Customer-facing product/store listing report persisted for Admin governance review (SHR-E-05)."""
+    target_type = "product" if body.product_id else "store" if body.store_id else "general"
+    target_id = str(body.product_id or body.store_id) if (body.product_id or body.store_id) else None
+    ticket = SupportRequest(
+        reporter_username=current_user.username,
+        target_type=target_type,
+        target_id=target_id,
+        subject=f"Listing/Store Report: {body.reason}",
+        description=f"{body.details} (store_id={body.store_id}, product_id={body.product_id})",
+        status="open",
+    )
+    db.add(ticket)
+    await db.flush()
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="customer.listing_reported",
+            target_type="support_request",
+            target_id=str(ticket.id),
+            details_json=json.dumps(
+                {
+                    "store_id": str(body.store_id) if body.store_id else None,
+                    "product_id": str(body.product_id) if body.product_id else None,
+                    "reason": body.reason,
+                }
+            ),
+        )
+    )
+    await db.commit()
+    return {"id": str(ticket.id), "status": ticket.status, "target_type": ticket.target_type}

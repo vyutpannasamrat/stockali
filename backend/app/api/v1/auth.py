@@ -79,6 +79,11 @@ async def register(
         hashed_password=hash_password(payload.password),
         role=assigned_role,
         retailer_status=retailer_status,
+        business_name=payload.business_name.strip() if payload.business_name else None,
+        business_category=payload.business_category.strip() if payload.business_category else None,
+        gst_number=payload.gst_number.strip().upper() if payload.gst_number else None,
+        contact_phone=payload.contact_phone.strip() if payload.contact_phone else None,
+        city=payload.city.strip() if payload.city else None,
     )
     db.add(user)
     await db.commit()

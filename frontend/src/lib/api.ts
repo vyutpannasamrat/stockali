@@ -69,8 +69,24 @@ export async function login(username: string, password: string): Promise<TokenRe
   return res.data;
 }
 
-export async function register(username: string, password: string, role: string) {
-  const res = await api.post("/api/v1/auth/register", { username, password, role });
+export async function register(
+  username: string,
+  password: string,
+  role: string,
+  businessInfo?: {
+    business_name?: string;
+    business_category?: string;
+    gst_number?: string;
+    contact_phone?: string;
+    city?: string;
+  }
+) {
+  const res = await api.post("/api/v1/auth/register", {
+    username,
+    password,
+    role,
+    ...(businessInfo || {}),
+  });
   return res.data;
 }
 
@@ -124,6 +140,7 @@ export async function createProduct(payload: {
   unit_price: number;
   unit_cost: number;
   demand_pattern: string;
+  store_id?: string;
 }) {
   const res = await api.post("/api/v1/products", payload);
   return res.data;
@@ -638,5 +655,51 @@ export async function linkRetailerCatalogProduct(payload: {
   reorder_point?: number;
 }) {
   const res = await api.post("/api/v1/retailer/catalog/link", payload);
+  return res.data;
+}
+
+export async function createRetailerStore(payload: {
+  name: string;
+  region: string;
+  address: string;
+  latitude?: number;
+  longitude?: number;
+  business_category?: string;
+  opening_hours?: string;
+  contact_phone?: string;
+}) {
+  const res = await api.post("/api/v1/retailer/stores", payload);
+  return res.data;
+}
+
+export async function uploadVerificationDocument(storeId: string, docType: string, file: File) {
+  const form = new FormData();
+  form.append("store_id", storeId);
+  form.append("doc_type", docType);
+  form.append("file", file);
+  const res = await api.post("/api/v1/retailer/verification/upload", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+}
+
+export async function importCatalogFile(file: File, preview: boolean, storeId?: string) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("preview", String(preview));
+  if (storeId) form.append("store_id", storeId);
+  const res = await api.post("/api/v1/retailer/catalog/import-file", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+}
+
+export async function reportListing(payload: {
+  store_id?: string;
+  product_id?: string;
+  reason: string;
+  details: string;
+}) {
+  const res = await api.post("/api/v1/customer/reports", payload);
   return res.data;
 }

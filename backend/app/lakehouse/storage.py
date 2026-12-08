@@ -97,3 +97,41 @@ def list_medallion_objects(bucket: str, prefix: str = "") -> list[dict[str, Any]
         }
         for o in resp.get("Contents", [])
     ]
+
+
+def put_private_object(key: str, data: bytes, content_type: str) -> str:
+    """Store private binary object (verification docs / product images) in MinIO or private local fallback."""
+    from pathlib import Path
+
+    safe_key = key.lstrip("/").replace("..", "")
+    try:
+        ensure_medallion_buckets()
+        s3 = get_s3_client()
+        s3.put_object(Bucket=BRONZE_BUCKET, Key=safe_key, Body=data, ContentType=content_type)
+        return f"s3://{BRONZE_BUCKET}/{safe_key}"
+    except (ClientError, BotoCoreError, OSError):
+        local_path = Path("/app/private_uploads") / safe_key
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_bytes(data)
+        return f"local://{safe_key}"
+
+
+def get_private_object(uri_or_key: str) -> bytes | None:
+    """Read private binary object from MinIO or private local fallback."""
+    from pathlib import Path
+
+    if uri_or_key.startswith("s3://"):
+        _, rest = uri_or_key.split("s3://", 1)
+        bucket, key = rest.split("/", 1)
+        try:
+            s3 = get_s3_client()
+            resp = s3.get_object(Bucket=bucket, Key=key)
+            return resp["Body"].read()
+        except (ClientError, BotoCoreError, OSError):
+            return None
+
+    rel = uri_or_key.replace("local://", "").lstrip("/").replace("..", "")
+    local_path = Path("/app/private_uploads") / rel
+    if local_path.exists():
+        return local_path.read_bytes()
+    return None

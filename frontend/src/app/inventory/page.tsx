@@ -10,6 +10,7 @@ import {
   getInventory,
   getProducts,
   getRetailerStores,
+  importCatalogFile,
   linkRetailerCatalogProduct,
   recordSale,
   updateInventory,
@@ -35,6 +36,9 @@ export default function InventoryPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Record<string, number>>({});
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPreview, setImportPreview] = useState<any | null>(null);
+  const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,6 +78,7 @@ export default function InventoryPage() {
           unit_price: Number(newProductPrice) || 100,
           unit_cost: Number(newCost) || 60,
           demand_pattern: "regular",
+          store_id: storeId,
         });
         targetProductId = created.id;
         setCatalogProducts((prev) => [created, ...prev]);
@@ -335,7 +340,104 @@ export default function InventoryPage() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+      {!simpleMode && storeId && (
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Import Catalog via Excel (.xlsx) or CSV</h2>
+              <p className="text-xs text-slate-500">
+                Required columns: <code className="font-mono">sku</code>, <code className="font-mono">name</code> (optional: <code className="font-mono">category, unit_price, unit_cost, current_stock</code>). Invalid rows roll back atomically.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="file"
+                accept=".csv,.xlsx"
+                aria-label="Upload CSV or Excel catalog file"
+                onChange={(e) => {
+                  setImportFile(e.target.files?.[0] || null);
+                  setImportPreview(null);
+                }}
+                className="text-xs text-slate-600"
+              />
+              <button
+                type="button"
+                disabled={!importFile || importing}
+                onClick={async () => {
+                  if (!importFile) return;
+                  setImporting(true);
+                  setErr(null);
+                  setMsg(null);
+                  try {
+                    const prev = await importCatalogFile(importFile, true, storeId);
+                    setImportPreview(prev);
+                  } catch (e: any) {
+                    setErr(getApiErrorMessage(e, "Failed to preview spreadsheet."));
+                  } finally {
+                    setImporting(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Preview File
+              </button>
+              <button
+                type="button"
+                disabled={!importFile || importing}
+                onClick={async () => {
+                  if (!importFile) return;
+                  setImporting(true);
+                  setErr(null);
+                  setMsg(null);
+                  try {
+                    const res = await importCatalogFile(importFile, false, storeId);
+                    setMsg(`Imported ${res.created} new SKUs (${res.linked_to_store} linked to store, ${res.skipped_duplicates} duplicates skipped).`);
+                    setImportPreview(null);
+                    setImportFile(null);
+                    await loadInv(storeId);
+                  } catch (e: any) {
+                    const detail = e?.response?.data?.detail;
+                    if (detail?.errors?.length) {
+                      setErr(
+                        `${detail.message} ` +
+                          detail.errors.slice(0, 5).map((er: any) => `Row ${er.row} (${er.field}): ${er.message}`).join(" | ")
+                      );
+                    } else {
+                      setErr(getApiErrorMessage(e, "Spreadsheet import failed."));
+                    }
+                  } finally {
+                    setImporting(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                Commit Import
+              </button>
+            </div>
+          </div>
+          {importPreview && (
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+              <div className="font-semibold text-slate-800">
+                Preview: {importPreview.total_rows} rows · {importPreview.valid_count} new · {importPreview.duplicate_count} existing · {importPreview.error_count} errors
+              </div>
+              {importPreview.errors?.length > 0 && (
+                <div className="text-red-700">
+                  {importPreview.errors.slice(0, 5).map((er: any, idx: number) => (
+                    <div key={idx}>Row {er.row} [{er.field}]: {er.message}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Store inventory table"
+        className="bg-white rounded-xl border border-slate-200 overflow-x-auto focus:outline-none focus:ring-2 focus:ring-blue-500"
+      >
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading inventory...</div>
         ) : (
@@ -375,6 +477,7 @@ export default function InventoryPage() {
                     <input
                       type="number"
                       min="0"
+                      aria-label={`Stock quantity for ${item.product_name}`}
                       value={editing[item.product_id] ?? item.current_stock}
                       onChange={(e) =>
                         setEditing({ ...editing, [item.product_id]: Number(e.target.value) })

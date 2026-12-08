@@ -16,6 +16,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<"customer" | "retailer">("customer");
+  const [businessName, setBusinessName] = useState("");
+  const [businessCategory, setBusinessCategory] = useState("Groceries & Kirana");
+  const [gstNumber, setGstNumber] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [city, setCity] = useState("Bengaluru");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -33,7 +38,20 @@ export default function LoginPage() {
     setLoading(true);
     try {
       if (mode === "register") {
-        const reg = await register(username, password, role);
+        const reg = await register(
+          username,
+          password,
+          role,
+          role === "retailer"
+            ? {
+                business_name: businessName.trim() || undefined,
+                business_category: businessCategory.trim() || undefined,
+                gst_number: gstNumber.trim() || undefined,
+                contact_phone: contactPhone.trim() || undefined,
+                city: city.trim() || undefined,
+              }
+            : undefined
+        );
         if (reg?.retailer_status === "pending") {
           setNotice("Retailer application submitted (pending Admin approval). Signed in with customer access until approved.");
         }
@@ -136,17 +154,81 @@ export default function LoginPage() {
             </div>
           </div>
           {mode === "register" && (
-            <div>
-              <label htmlFor="login-role" className="block text-xs font-medium text-slate-700 mb-1">Role</label>
-              <select
-                id="login-role"
-                value={role}
-                onChange={(e) => setRole(e.target.value as "customer" | "retailer")}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-              >
-                <option value="customer">Customer</option>
-                <option value="retailer">Retailer (Business Account)</option>
-              </select>
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="login-role" className="block text-xs font-medium text-slate-700 mb-1">Role</label>
+                <select
+                  id="login-role"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as "customer" | "retailer")}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                >
+                  <option value="customer">Customer</option>
+                  <option value="retailer">Retailer (Business Account)</option>
+                </select>
+              </div>
+              {role === "retailer" && (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="text-xs font-semibold text-slate-800">Business Onboarding Details</div>
+                  <div>
+                    <label htmlFor="reg-biz-name" className="block text-[11px] font-medium text-slate-600 mb-0.5">Business / Legal Name</label>
+                    <input
+                      id="reg-biz-name"
+                      type="text"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      placeholder="e.g. Phagwara Fresh Mart"
+                      className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="reg-biz-cat" className="block text-[11px] font-medium text-slate-600 mb-0.5">Category</label>
+                      <input
+                        id="reg-biz-cat"
+                        type="text"
+                        value={businessCategory}
+                        onChange={(e) => setBusinessCategory(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reg-biz-city" className="block text-[11px] font-medium text-slate-600 mb-0.5">City</label>
+                      <input
+                        id="reg-biz-city"
+                        type="text"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="reg-biz-gst" className="block text-[11px] font-medium text-slate-600 mb-0.5">GST / Reg No.</label>
+                      <input
+                        id="reg-biz-gst"
+                        type="text"
+                        value={gstNumber}
+                        onChange={(e) => setGstNumber(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reg-biz-phone" className="block text-[11px] font-medium text-slate-600 mb-0.5">Contact Phone</label>
+                      <input
+                        id="reg-biz-phone"
+                        type="text"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        placeholder="+91-..."
+                        className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

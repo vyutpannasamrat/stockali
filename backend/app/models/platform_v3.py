@@ -110,6 +110,8 @@ class InventoryBatch(Base):
     )
     batch_code: Mapped[str] = mapped_column(String(64), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    initial_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cleared_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     received_date: Mapped[date] = mapped_column(Date, nullable=False)
     expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     best_before_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -208,6 +210,7 @@ class PickupRequest(Base):
     stock_reserved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     stock_released: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     status_history_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -245,6 +248,7 @@ class CustomRestockCategory(Base):
     supplier_name: Mapped[str] = mapped_column(String(128), nullable=False, default="Regional Distributor")
     supplier_lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     moq: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    max_storage_capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reminder_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     assigned_product_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

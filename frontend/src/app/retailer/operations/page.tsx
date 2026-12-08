@@ -7,6 +7,7 @@ import DepotOrderButton from "@/components/ui/depot-order-button";
 import { ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
 import {
+  createRetailerStore,
   decideDiscount,
   decideHighlight,
   getApiErrorMessage,
@@ -22,6 +23,7 @@ import {
   getRetailerVerification,
   isForbiddenError,
   updateRetailerPickupStatus,
+  uploadVerificationDocument,
 } from "@/lib/api";
 
 type TabKey = "pickups" | "batches" | "movements" | "pricing" | "categories" | "verification";
@@ -51,6 +53,16 @@ export default function RetailerOperationsPage() {
   const [verifications, setVerifications] = useState<any[]>([]);
   const [staff, setStaff] = useState<any[]>([]);
   const [restockTrends, setRestockTrends] = useState<any[]>([]);
+  const [newStoreName, setNewStoreName] = useState("");
+  const [newStoreRegion, setNewStoreRegion] = useState("North");
+  const [newStoreAddress, setNewStoreAddress] = useState("");
+  const [newStoreCategory, setNewStoreCategory] = useState("Groceries & Kirana");
+  const [newStorePhone, setNewStorePhone] = useState("+91-98150-00000");
+  const [newStoreHours, setNewStoreHours] = useState("08:00 - 22:00");
+  const [docStoreId, setDocStoreId] = useState("");
+  const [docType, setDocType] = useState("GST Certificate");
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [opMsg, setOpMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [tabLoading, setTabLoading] = useState(false);
@@ -387,49 +399,198 @@ export default function RetailerOperationsPage() {
       )}
 
       {tab === "verification" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Store Verifications & Staff</h3>
-            {verifications.map((v) => (
-              <div key={v.store_id} className="p-3 rounded-lg border border-slate-200 text-xs">
-                <div className="font-bold">{v.store_name}</div>
-                <div className="text-emerald-700 font-semibold uppercase">{v.status}</div>
-                <div className="text-slate-600">{v.verification_badge_note}</div>
+        <div className="space-y-4">
+          {opMsg && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+              {opMsg}
+            </div>
+          )}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setOpMsg(null);
+                setError(null);
+                try {
+                  const res = await createRetailerStore({
+                    name: newStoreName.trim(),
+                    region: newStoreRegion,
+                    address: newStoreAddress.trim(),
+                    business_category: newStoreCategory.trim(),
+                    contact_phone: newStorePhone.trim(),
+                    opening_hours: newStoreHours.trim(),
+                  });
+                  setOpMsg(`Store "${res.name}" created (status: ${res.verification_status}).`);
+                  setNewStoreName("");
+                  setNewStoreAddress("");
+                  loadedTabsRef.current.delete("verification");
+                  await loadAll();
+                } catch (err: any) {
+                  setError(getApiErrorMessage(err, "Unable to create store."));
+                }
+              }}
+              className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900">Add New Store</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  value={newStoreName}
+                  onChange={(e) => setNewStoreName(e.target.value)}
+                  placeholder="Store name"
+                  aria-label="New store name"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+                <select
+                  value={newStoreRegion}
+                  onChange={(e) => setNewStoreRegion(e.target.value)}
+                  aria-label="New store region"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                >
+                  {["North", "South", "West", "East", "Central"].map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
               </div>
-            ))}
-            <h4 className="text-xs font-bold text-slate-700 pt-2">Authorized Staff ({staff.length})</h4>
-            {staff.map((s) => (
-              <div key={s.id} className="p-2 rounded bg-slate-50 border border-slate-200 text-xs flex justify-between">
-                <span>
-                  {s.staff_name} ({s.staff_email})
-                </span>
-                <span className="font-semibold">{s.role}</span>
+              <input
+                required
+                value={newStoreAddress}
+                onChange={(e) => setNewStoreAddress(e.target.value)}
+                placeholder="Full street address & city"
+                aria-label="New store address"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  value={newStoreCategory}
+                  onChange={(e) => setNewStoreCategory(e.target.value)}
+                  placeholder="Category"
+                  aria-label="Store business category"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+                <input
+                  value={newStorePhone}
+                  onChange={(e) => setNewStorePhone(e.target.value)}
+                  placeholder="Phone"
+                  aria-label="Store contact phone"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+                <input
+                  value={newStoreHours}
+                  onChange={(e) => setNewStoreHours(e.target.value)}
+                  placeholder="Hours"
+                  aria-label="Store operating hours"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
               </div>
-            ))}
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+              >
+                Create Store
+              </button>
+            </form>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const targetStore = docStoreId || verifications[0]?.store_id;
+                if (!targetStore || !docFile) return;
+                setOpMsg(null);
+                setError(null);
+                try {
+                  const res = await uploadVerificationDocument(targetStore, docType, docFile);
+                  setOpMsg(`Uploaded verification document (${res.documents_count} total on file).`);
+                  setDocFile(null);
+                  loadedTabsRef.current.delete("verification");
+                  await loadAll();
+                } catch (err: any) {
+                  setError(getApiErrorMessage(err, "Document upload failed."));
+                }
+              }}
+              className="bg-white p-5 rounded-xl border border-slate-200 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900">Upload Verification Document (Private MinIO)</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={docStoreId || verifications[0]?.store_id || ""}
+                  onChange={(e) => setDocStoreId(e.target.value)}
+                  aria-label="Select store for document upload"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                >
+                  {verifications.map((v) => (
+                    <option key={v.store_id} value={v.store_id}>{v.store_name}</option>
+                  ))}
+                </select>
+                <input
+                  value={docType}
+                  onChange={(e) => setDocType(e.target.value)}
+                  placeholder="Document type (e.g. GST Certificate)"
+                  aria-label="Verification document type"
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                aria-label="Choose verification document file"
+                onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                className="text-xs text-slate-600"
+              />
+              <button
+                type="submit"
+                disabled={!docFile || verifications.length === 0}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                Upload Document
+              </button>
+            </form>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Store Highlight Suggestions</h3>
-            {highlights.map((h) => (
-              <div key={h.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1.5">
-                <div className="font-bold">
-                  {h.product_name} @ {h.store_name} ({h.highlight_type})
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Store Verifications & Staff</h3>
+              {verifications.map((v) => (
+                <div key={v.store_id} className="p-3 rounded-lg border border-slate-200 text-xs">
+                  <div className="font-bold">{v.store_name}</div>
+                  <div className="text-emerald-700 font-semibold uppercase">{v.status}</div>
+                  <div className="text-slate-600">{v.verification_badge_note}</div>
                 </div>
-                <div className="text-slate-600">{h.reason}</div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={async () => {
-                      await decideHighlight(h.id, "approved", true);
-                      await loadAll();
-                    }}
-                    className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold"
-                  >
-                    Approve & Pin
-                  </button>
-                  <span className="text-slate-500 uppercase">{h.status}</span>
+              ))}
+              <h4 className="text-xs font-bold text-slate-700 pt-2">Authorized Staff ({staff.length})</h4>
+              {staff.map((s) => (
+                <div key={s.id} className="p-2 rounded bg-slate-50 border border-slate-200 text-xs flex justify-between">
+                  <span>
+                    {s.staff_name} ({s.staff_email})
+                  </span>
+                  <span className="font-semibold">{s.role}</span>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+
+            <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Store Highlight Suggestions</h3>
+              {highlights.map((h) => (
+                <div key={h.id} className="p-3 rounded-lg border border-slate-200 text-xs space-y-1.5">
+                  <div className="font-bold">
+                    {h.product_name} @ {h.store_name} ({h.highlight_type})
+                  </div>
+                  <div className="text-slate-600">{h.reason}</div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={async () => {
+                        await decideHighlight(h.id, "approved", true);
+                        await loadAll();
+                      }}
+                      className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold"
+                    >
+                      Approve & Pin
+                    </button>
+                    <span className="text-slate-500 uppercase">{h.status}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

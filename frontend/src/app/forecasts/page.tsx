@@ -191,7 +191,7 @@ export default function ForecastsPage() {
         <button
           onClick={handleGenerate}
           disabled={running}
-          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold disabled:opacity-50"
+          className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-sm font-semibold disabled:opacity-50"
         >
           <Play className="w-4 h-4" />
           {running ? t("intel.trainingModels") : t("intel.rerunMl")}

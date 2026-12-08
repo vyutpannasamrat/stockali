@@ -13,6 +13,11 @@ class UserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=64)
     password: str = Field(..., min_length=8, max_length=256)
     role: UserRole = "customer"
+    business_name: str | None = Field(default=None, max_length=160)
+    business_category: str | None = Field(default=None, max_length=64)
+    gst_number: str | None = Field(default=None, max_length=32)
+    contact_phone: str | None = Field(default=None, max_length=32)
+    city: str | None = Field(default=None, max_length=64)
 
     @field_validator("password")
     @classmethod
@@ -29,6 +34,11 @@ class UserResponse(BaseModel):
     username: str
     role: str
     retailer_status: str | None = None
+    business_name: str | None = None
+    business_category: str | None = None
+    gst_number: str | None = None
+    contact_phone: str | None = None
+    city: str | None = None
     created_at: datetime
 
 

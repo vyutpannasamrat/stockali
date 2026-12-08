@@ -18,7 +18,7 @@ STOCKALI connects customers with nearby stores (`2–25 km` PostGIS discovery, p
 ```powershell
 git clone https://github.com/vyutpannasamrat/stockali.git
 cd stockali
-git checkout remediation-master
+git checkout main
 copy .env.example .env
 ```
 Open `.env` and set strong local values for `SECRET_KEY`, `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, and `SEED_DEMO_PASSWORD` (used to seed local `admin1`, `retailer1`, and `customer1` demo accounts). Never commit `.env`.
@@ -34,7 +34,7 @@ docker compose ps
 
 ### 4. Run Database Migrations & Seed Data
 ```powershell
-# Apply Alembic migrations (0001 -> 0010 head)
+# Apply Alembic migrations (0001 -> 0011 head)
 docker compose exec -T backend alembic upgrade head
 docker compose exec -T backend alembic current
 

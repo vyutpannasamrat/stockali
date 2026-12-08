@@ -1,7 +1,9 @@
 """B2B Retailer Portal API: Verification, Staff, Batches/Expiry/FEFO, Movements, Pricing, Restock Categories, Discounts, Highlights, Pickups & Performance."""
 from __future__ import annotations
 
+import asyncio
 import csv
+import hashlib
 import io
 import json
 import secrets
@@ -9,8 +11,10 @@ import uuid
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from openpyxl import load_workbook
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +49,8 @@ from app.models.platform_v3 import (
     StoreStaff,
     StoreVerification,
 )
+from app.lakehouse.storage import get_private_object, put_private_object
+from app.streaming.automation import expire_stale_pickups, generate_scheduled_notifications
 from app.streaming.outbox import enqueue_outbox_event, flush_outbox
 from app.streaming.pipeline import INVENTORY_TOPIC, PICKUP_TOPIC
 
@@ -823,6 +829,24 @@ async def create_restock_record(
         outcome_notes=body.outcome_notes,
     )
     db.add(rec)
+    await db.flush()
+    if body.supplier_confirmed or body.decision in ("confirmed", "ordered"):
+        enqueue_outbox_event(
+            db,
+            topic=INVENTORY_TOPIC,
+            artifact_id="stockali-inventory-event",
+            event_type="restock.confirmed",
+            aggregate_type="restock_record",
+            aggregate_id=str(rec.id),
+            store_id=body.store_id,
+            product_id=body.product_id,
+            payload={
+                "ordered_qty": body.ordered_qty,
+                "planned_restock_date": body.planned_restock_date.isoformat(),
+                "supplier_confirmed": body.supplier_confirmed,
+                "decision": body.decision,
+            },
+        )
     await db.commit()
     return {"id": str(rec.id), "decision": rec.decision}
 
@@ -1062,6 +1086,22 @@ async def update_pickup_status(
     pr_items = (
         await db.execute(select(PickupRequestItem).where(PickupRequestItem.pickup_request_id == pr.id))
     ).scalars().all()
+
+    # B2C-L-03: distinct per-item unavailable customer notification
+    for item in pr_items:
+        if item.item_status == "unavailable":
+            prod_row = (await db.execute(select(Product).where(Product.id == item.product_id))).scalar_one_or_none()
+            pname = prod_row.name if prod_row else str(item.product_id)[:8]
+            db.add(
+                Notification(
+                    user_id=pr.user_id,
+                    target_role="customer",
+                    category="pickup_item_unavailable",
+                    title=f"Item unavailable: {pname}",
+                    message=f"{pname} in pickup #{str(pr.id)[:8]} was marked unavailable by the store.",
+                    is_demo=False,
+                )
+            )
 
     # Reserve ONCE when transitioning into accepted/packing/ready
     if body.status in ("accepted", "packing", "ready") and not pr.stock_reserved:
@@ -1656,3 +1696,354 @@ async def send_ready_pickup_reminders(
         sent += 1
     await db.commit()
     return {"reminders_sent": sent}
+
+
+ALLOWED_DOC_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+ALLOWED_DOC_MIMES = {"application/pdf", "image/png", "image/jpeg", "image/webp"}
+MAX_DOC_BYTES = 5 * 1024 * 1024
+
+ALLOWED_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+ALLOWED_IMG_MIMES = {"image/png", "image/jpeg", "image/webp"}
+MAX_IMG_BYTES = 3 * 1024 * 1024
+
+
+@router.post("/verification/upload")
+async def upload_verification_document(
+    store_id: uuid.UUID = Form(...),
+    doc_type: str = Form("GST / Trade License"),
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload a private verification document (PDF/PNG/JPG/WEBP, <=5 MB) for a retailer-owned store."""
+    await require_store_access(db, current_user, store_id)
+    orig_name = Path(file.filename or "document").name
+    ext = Path(orig_name).suffix.lower()
+    mime = (file.content_type or "").lower()
+    if ext not in ALLOWED_DOC_EXTS or (mime and mime not in ALLOWED_DOC_MIMES):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported document format. Allowed: PDF, PNG, JPG, JPEG, WEBP.",
+        )
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    if len(data) > MAX_DOC_BYTES:
+        raise HTTPException(status_code=413, detail="Verification document exceeds 5 MB limit")
+
+    doc_id = uuid.uuid4().hex
+    object_key = f"verifications/{store_id}/{doc_id}{ext}"
+    uri = await asyncio.to_thread(put_private_object, object_key, data, mime or "application/octet-stream")
+    digest = hashlib.sha256(data).hexdigest()
+
+    sv = (
+        await db.execute(select(StoreVerification).where(StoreVerification.store_id == store_id))
+    ).scalar_one_or_none()
+    if not sv:
+        sv = StoreVerification(store_id=store_id, status="pending")
+        db.add(sv)
+        await db.flush()
+
+    docs = json.loads(sv.documents_json or "[]")
+    entry = {
+        "doc_id": doc_id,
+        "doc_type": doc_type.strip() or "Business Document",
+        "doc_ref": orig_name,
+        "storage_uri": uri,
+        "mime_type": mime or "application/octet-stream",
+        "size_bytes": len(data),
+        "sha256": digest,
+        "verified": False,
+        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    docs.append(entry)
+    sv.documents_json = json.dumps(docs)
+    db.add(
+        AuditLog(
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            action="retailer.verification.doc_uploaded",
+            target_type="store_verification",
+            target_id=str(store_id),
+            details_json=json.dumps({"doc_id": doc_id, "doc_type": doc_type, "size_bytes": len(data)}),
+        )
+    )
+    await db.commit()
+    return {"store_id": str(store_id), "doc_id": doc_id, "documents_count": len(docs), "status": sv.status}
+
+
+@router.get("/verification/documents/{store_id}/{doc_id}")
+async def download_verification_document(
+    store_id: uuid.UUID,
+    doc_id: str,
+    current_user: User = Depends(require_roles("retailer", "staff", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Authorized private retrieval of a store verification document."""
+    await require_store_access(db, current_user, store_id)
+    sv = (
+        await db.execute(select(StoreVerification).where(StoreVerification.store_id == store_id))
+    ).scalar_one_or_none()
+    if not sv:
+        raise HTTPException(status_code=404, detail="Store verification record not found")
+    docs = json.loads(sv.documents_json or "[]")
+    match = next((d for d in docs if d.get("doc_id") == doc_id), None)
+    if not match or not match.get("storage_uri"):
+        raise HTTPException(status_code=404, detail="Document not found")
+    blob = await asyncio.to_thread(get_private_object, match["storage_uri"])
+    if blob is None:
+        raise HTTPException(status_code=404, detail="Stored document object unavailable")
+    safe_name = Path(match.get("doc_ref") or f"{doc_id}.bin").name
+    return Response(
+        content=blob,
+        media_type=match.get("mime_type") or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/catalog/import-file")
+async def import_catalog_file(
+    file: UploadFile = File(...),
+    preview: bool = Form(False),
+    store_id: uuid.UUID | None = Form(None),
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Import or preview catalog products from CSV or Excel (.xlsx) with row-level validation and atomic rollback."""
+    if store_id is not None:
+        await require_store_access(db, current_user, store_id)
+
+    filename = (file.filename or "").lower()
+    if not (filename.endswith(".csv") or filename.endswith(".xlsx")):
+        raise HTTPException(status_code=400, detail="Unsupported file type. Upload a .csv or .xlsx spreadsheet.")
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded spreadsheet is empty")
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Spreadsheet exceeds 5 MB limit")
+
+    parsed_rows: list[tuple[int, dict[str, Any]]] = []
+    if filename.endswith(".csv"):
+        try:
+            text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+        reader = csv.DictReader(io.StringIO(text))
+        headers = [h.strip().lower() for h in (reader.fieldnames or []) if h]
+        if "sku" not in headers:
+            raise HTTPException(status_code=400, detail="Spreadsheet must include a 'sku' column header")
+        for idx, row in enumerate(reader, start=2):
+            norm = {(k or "").strip().lower(): v for k, v in row.items()}
+            parsed_rows.append((idx, norm))
+    else:
+        try:
+            wb = load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+            ws = wb.active
+            rows_iter = ws.iter_rows(values_only=True)
+            header_row = next(rows_iter, None)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid .xlsx workbook: {exc}") from exc
+        if not header_row:
+            raise HTTPException(status_code=400, detail="Excel sheet is empty")
+        headers = [str(c).strip().lower() if c is not None else "" for c in header_row]
+        if "sku" not in headers:
+            raise HTTPException(status_code=400, detail="Spreadsheet must include a 'sku' column header")
+        for idx, vals in enumerate(rows_iter, start=2):
+            if vals is None or all(v is None or str(v).strip() == "" for v in vals):
+                continue
+            norm = {headers[c_i]: vals[c_i] for c_i in range(min(len(headers), len(vals))) if headers[c_i]}
+            parsed_rows.append((idx, norm))
+
+    if not parsed_rows:
+        raise HTTPException(status_code=400, detail="No data rows found in spreadsheet")
+
+    errors: list[dict[str, Any]] = []
+    seen_skus: set[str] = set()
+    existing_skus = set((await db.execute(select(Product.sku))).scalars().all())
+    valid_items: list[dict[str, Any]] = []
+    duplicate_count = 0
+
+    for row_num, row in parsed_rows:
+        sku = str(row.get("sku") or "").strip()
+        if not sku:
+            errors.append({"row": row_num, "sku": "", "field": "sku", "message": "Missing required SKU"})
+            continue
+        if sku in seen_skus:
+            errors.append({"row": row_num, "sku": sku, "field": "sku", "message": "Duplicate SKU inside file"})
+            continue
+        seen_skus.add(sku)
+
+        name = str(row.get("name") or "").strip()
+        if not name:
+            errors.append({"row": row_num, "sku": sku, "field": "name", "message": "Missing required product name"})
+            continue
+
+        try:
+            unit_price = Decimal(str(row.get("unit_price") if row.get("unit_price") not in (None, "") else "100.00"))
+            if unit_price <= 0:
+                raise ValueError("unit_price must be > 0")
+        except Exception:
+            errors.append({"row": row_num, "sku": sku, "field": "unit_price", "message": "Invalid positive unit_price"})
+            continue
+
+        try:
+            unit_cost = Decimal(str(row.get("unit_cost") if row.get("unit_cost") not in (None, "") else "70.00"))
+            if unit_cost < 0:
+                raise ValueError("unit_cost must be >= 0")
+        except Exception:
+            errors.append({"row": row_num, "sku": sku, "field": "unit_cost", "message": "Invalid non-negative unit_cost"})
+            continue
+
+        try:
+            stock_val = int(float(row.get("current_stock"))) if row.get("current_stock") not in (None, "") else 10
+            if stock_val < 0:
+                raise ValueError("current_stock must be >= 0")
+        except Exception:
+            errors.append({"row": row_num, "sku": sku, "field": "current_stock", "message": "Invalid non-negative integer current_stock"})
+            continue
+
+        is_dup = sku in existing_skus
+        if is_dup:
+            duplicate_count += 1
+        valid_items.append(
+            {
+                "row": row_num,
+                "sku": sku,
+                "name": name,
+                "category": str(row.get("category") or "Groceries").strip() or "Groceries",
+                "brand": str(row.get("brand")).strip() if row.get("brand") else None,
+                "model_name": str(row.get("model_name")).strip() if row.get("model_name") else None,
+                "barcode": str(row.get("barcode")).strip() if row.get("barcode") else None,
+                "unit_price": unit_price,
+                "unit_cost": unit_cost,
+                "current_stock": stock_val,
+                "already_exists": is_dup,
+            }
+        )
+
+    if preview:
+        return {
+            "preview": True,
+            "total_rows": len(parsed_rows),
+            "valid_count": sum(1 for it in valid_items if not it["already_exists"]),
+            "duplicate_count": duplicate_count,
+            "error_count": len(errors),
+            "preview_rows": [
+                {
+                    "row": it["row"],
+                    "sku": it["sku"],
+                    "name": it["name"],
+                    "category": it["category"],
+                    "unit_price": float(it["unit_price"]),
+                    "unit_cost": float(it["unit_cost"]),
+                    "current_stock": it["current_stock"],
+                    "already_exists": it["already_exists"],
+                }
+                for it in valid_items[:50]
+            ],
+            "errors": errors,
+        }
+
+    if errors:
+        await db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail={"message": "Spreadsheet validation failed; transaction rolled back.", "errors": errors},
+        )
+
+    created = 0
+    linked_to_store = 0
+    skipped_duplicates = 0
+    for it in valid_items:
+        if it["already_exists"]:
+            skipped_duplicates += 1
+            continue
+        prod = Product(
+            sku=it["sku"],
+            name=it["name"],
+            category=it["category"],
+            brand=it["brand"],
+            model_name=it["model_name"],
+            barcode=it["barcode"],
+            unit_price=it["unit_price"],
+            unit_cost=it["unit_cost"],
+            owner_store_id=store_id,
+            is_store_specific=store_id is not None,
+            is_synthetic=False,
+        )
+        db.add(prod)
+        await db.flush()
+        created += 1
+        if store_id is not None:
+            db.add(
+                StoreProduct(
+                    store_id=store_id,
+                    product_id=prod.id,
+                    current_stock=it["current_stock"],
+                    reorder_point=5,
+                )
+            )
+            linked_to_store += 1
+
+    await db.commit()
+    return {
+        "preview": False,
+        "created": created,
+        "linked_to_store": linked_to_store,
+        "skipped_duplicates": skipped_duplicates,
+        "errors": [],
+    }
+
+
+@router.post("/products/{product_id}/image")
+async def upload_product_image(
+    product_id: uuid.UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload a product image (PNG/JPG/WEBP, <=3 MB) with ownership enforcement."""
+    prod = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found")
+    if prod.owner_store_id is not None:
+        await require_store_access(db, current_user, prod.owner_store_id)
+
+    orig_name = Path(file.filename or "image.png").name
+    ext = Path(orig_name).suffix.lower()
+    mime = (file.content_type or "").lower()
+    if ext not in ALLOWED_IMG_EXTS or (mime and mime not in ALLOWED_IMG_MIMES):
+        raise HTTPException(status_code=400, detail="Unsupported image format. Allowed: PNG, JPG, JPEG, WEBP.")
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+    if len(data) > MAX_IMG_BYTES:
+        raise HTTPException(status_code=413, detail="Product image exceeds 3 MB limit")
+
+    img_key = f"product_images/{product_id}/{uuid.uuid4().hex}{ext}"
+    uri = await asyncio.to_thread(put_private_object, img_key, data, mime or "image/png")
+    prod.image_url = uri
+    await db.commit()
+    return {"product_id": str(product_id), "image_url": f"/api/v1/products/{product_id}/image", "storage_uri": uri}
+
+
+@router.post("/pickups/expire-stale")
+async def run_pickup_expiry(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Manually trigger idempotent automatic pickup expiration (B2B-N-13)."""
+    return await expire_stale_pickups(db)
+
+
+@router.post("/notifications/generate")
+async def trigger_scheduled_notifications(
+    current_user: User = Depends(require_roles("retailer", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Trigger deduplicated daily retailer intelligence notifications."""
+    return await generate_scheduled_notifications(db)

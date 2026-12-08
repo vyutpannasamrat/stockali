@@ -1,6 +1,7 @@
 """V3 Phase 3: Apache Spark GraphX Intelligence API endpoints (reads persisted MinIO Parquet)."""
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
@@ -35,9 +36,9 @@ def _base_prefix(graph_type: str, run_id: str | None = None) -> str:
     return f"graphx/{graph_type}/latest"
 
 
-def _read_graph_df(graph_type: str, sub: str, run_id: str | None = None) -> pd.DataFrame:
+async def _read_graph_df(graph_type: str, sub: str, run_id: str | None = None) -> pd.DataFrame:
     prefix = f"{_base_prefix(graph_type, run_id)}/{sub}/"
-    return read_all_parquet_in_prefix(GOLD_BUCKET, prefix)
+    return await asyncio.to_thread(read_all_parquet_in_prefix, GOLD_BUCKET, prefix)
 
 
 _ID_COLS = {"vertex_id", "src_vertex_id", "dst_vertex_id", "component_id", "community_id"}
@@ -75,7 +76,7 @@ async def list_graphs(current_user: User = Depends(require_roles("retailer", "ad
     """List available GraphX networks and their latest persisted summary metrics."""
     items = []
     for gtype in VALID_GRAPH_TYPES:
-        df_sum = _read_graph_df(gtype, "summary")
+        df_sum = await _read_graph_df(gtype, "summary")
         if df_sum.empty:
             items.append({"graph_type": gtype, "available": False})
         else:
@@ -91,7 +92,7 @@ async def list_graph_runs(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Return persisted GraphX run history from MinIO."""
-    df = read_all_parquet_in_prefix(GOLD_BUCKET, "graphx/runs/")
+    df = await asyncio.to_thread(read_all_parquet_in_prefix, GOLD_BUCKET, "graphx/runs/")
     if df.empty:
         return {"runs": [], "total": 0}
     df = df.sort_values("executed_at_utc", ascending=False)
@@ -106,12 +107,12 @@ async def get_graph_summary(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Return summary metrics, degree distribution, and top hub vertices for a graph."""
-    df_sum = _read_graph_df(graph_type, "summary", run_id)
+    df_sum = await _read_graph_df(graph_type, "summary", run_id)
     if df_sum.empty:
         raise HTTPException(status_code=404, detail=f"No persisted GraphX output for '{graph_type}'.")
     summary = _records(df_sum.head(1))[0]
 
-    df_v = _read_graph_df(graph_type, "vertices", run_id)
+    df_v = await _read_graph_df(graph_type, "vertices", run_id)
     degree_dist: dict[str, int] = {}
     top_hubs: list[dict[str, Any]] = []
     if not df_v.empty:
@@ -135,7 +136,7 @@ async def get_graph_vertices(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Paginated, filterable vertex query over persisted GraphX outputs."""
-    df = _read_graph_df(graph_type, "vertices", run_id)
+    df = await _read_graph_df(graph_type, "vertices", run_id)
     if df.empty:
         return {"items": [], "total": 0, "limit": limit, "offset": offset}
     if vertex_type and "vertex_type" in df.columns:
@@ -166,7 +167,7 @@ async def get_graph_edges(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Paginated, filterable edge query over persisted GraphX outputs."""
-    df = _read_graph_df(graph_type, "edges", run_id)
+    df = await _read_graph_df(graph_type, "edges", run_id)
     if df.empty:
         return {"items": [], "total": 0, "limit": limit, "offset": offset}
     wcol = _edge_weight_col(graph_type)
@@ -197,7 +198,7 @@ async def get_graph_communities(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Return community summaries for a GraphX network."""
-    df = _read_graph_df(graph_type, "communities", run_id)
+    df = await _read_graph_df(graph_type, "communities", run_id)
     if df.empty:
         return {"items": [], "total": 0, "limit": limit, "offset": offset}
     total = len(df)
@@ -213,7 +214,7 @@ async def get_vertex_neighbors(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Return the selected vertex and its bounded 1-hop neighborhood."""
-    df_v = _read_graph_df(graph_type, "vertices", run_id)
+    df_v = await _read_graph_df(graph_type, "vertices", run_id)
     if df_v.empty:
         raise HTTPException(status_code=404, detail="Graph vertices not found.")
     vid_str = str(vertex_id).strip()
@@ -221,7 +222,7 @@ async def get_vertex_neighbors(
     if center_df.empty:
         raise HTTPException(status_code=404, detail=f"Vertex {vertex_id} not found in '{graph_type}'.")
 
-    df_e = _read_graph_df(graph_type, "edges", run_id)
+    df_e = await _read_graph_df(graph_type, "edges", run_id)
     if df_e.empty:
         return {"vertex": _records(center_df)[0], "neighbors": [], "edges": []}
 
@@ -253,8 +254,8 @@ async def get_graph_subgraph(
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
     """Return a bounded, sampled subgraph for interactive Cytoscape.js exploration."""
-    df_v = _read_graph_df(graph_type, "vertices", run_id)
-    df_e = _read_graph_df(graph_type, "edges", run_id)
+    df_v = await _read_graph_df(graph_type, "vertices", run_id)
+    df_e = await _read_graph_df(graph_type, "edges", run_id)
     if df_v.empty:
         return {"nodes": [], "edges": [], "sampled": False, "total_vertices": 0, "total_edges": 0}
 

@@ -14,6 +14,7 @@ import {
   getApiErrorMessage,
   getProductDetail,
   recordCustomerEvent,
+  reportListing,
 } from "@/lib/api";
 
 const CITY_PRESETS = [
@@ -36,6 +37,9 @@ export default function ProductDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState("Price mismatch");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!productId) return;
@@ -268,6 +272,66 @@ export default function ProductDetailPage() {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs text-slate-600">
+                Spot an incorrect price, unavailable stock, or misleading store listing?
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportOpen((prev) => !prev)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {reportOpen ? "Close Report" : "Report Listing"}
+              </button>
+            </div>
+            {reportOpen && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await reportListing({
+                      product_id: productId,
+                      reason: reportReason,
+                      details: reportDetails.trim() || "Customer flagged listing accuracy.",
+                    });
+                    setToast("Listing report submitted to STOCKALI Admin governance queue.");
+                    setReportDetails("");
+                    setReportOpen(false);
+                  } catch (err: any) {
+                    setToast(getApiErrorMessage(err, "Sign in to submit a listing report."));
+                  }
+                }}
+                className="flex flex-wrap gap-2 items-center pt-1"
+              >
+                <select
+                  aria-label="Report reason"
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                >
+                  <option value="Price mismatch">Price mismatch</option>
+                  <option value="Stock discrepancy">Stock discrepancy</option>
+                  <option value="Incorrect product info">Incorrect product info</option>
+                </select>
+                <input
+                  required
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  placeholder="Describe the issue..."
+                  aria-label="Report details"
+                  className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs font-semibold"
+                >
+                  Submit Report
+                </button>
+              </form>
             )}
           </div>
         </div>

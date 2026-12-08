@@ -1,15 +1,17 @@
 """Product Catalog & Availability Discovery endpoints."""
+import asyncio
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from app.lakehouse.storage import get_private_object
 from geoalchemy2.functions import ST_DWithin, ST_Distance, ST_GeogFromText
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import require_roles
+from app.core.security import require_roles, require_store_access
 from app.models import CustomerEvent, Product, Store, StoreProduct, User
 from app.models.platform_v3 import PriceRecord, StoreVerification
 from app.schemas.product import ProductCreate, ProductResponse
@@ -21,6 +23,7 @@ router = APIRouter()
 async def list_products(
     q: str | None = None,
     category: str | None = None,
+    new_arrivals: bool = False,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
@@ -40,7 +43,11 @@ async def list_products(
         )
     if category:
         stmt = stmt.where(Product.category == category)
-    stmt = stmt.order_by(Product.category, Product.name).offset(offset).limit(limit)
+    if new_arrivals:
+        stmt = stmt.order_by(Product.created_at.desc(), Product.name)
+    else:
+        stmt = stmt.order_by(Product.category, Product.name)
+    stmt = stmt.offset(offset).limit(limit)
     products = (await db.execute(stmt)).scalars().all()
 
     # Typo-tolerant fallback (read-only) when exact ILIKE finds nothing
@@ -335,6 +342,9 @@ async def create_product(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_roles("retailer", "admin")),
 ):
+    if payload.store_id is not None:
+        await require_store_access(db, current_user, payload.store_id)
+
     existing = (
         await db.execute(select(Product).where(Product.sku == payload.sku))
     ).scalar_one_or_none()
@@ -349,9 +359,25 @@ async def create_product(
         unit_price=payload.unit_price,
         unit_cost=payload.unit_cost,
         demand_pattern=payload.demand_pattern,
+        owner_store_id=payload.store_id,
+        is_store_specific=payload.store_id is not None,
         is_synthetic=True,
     )
     db.add(prod)
     await db.commit()
     await db.refresh(prod)
     return ProductResponse.model_validate(prod)
+
+
+@router.get("/{product_id}/image")
+async def get_product_image(product_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    """Serve uploaded product image securely with nosniff headers."""
+    prod = (await db.execute(select(Product).where(Product.id == product_id))).scalar_one_or_none()
+    if not prod or not prod.image_url or not (prod.image_url.startswith("s3://") or prod.image_url.startswith("local://")):
+        raise HTTPException(status_code=404, detail="Product image not found")
+    blob = await asyncio.to_thread(get_private_object, prod.image_url)
+    if blob is None:
+        raise HTTPException(status_code=404, detail="Product image unavailable")
+    ext = prod.image_url.rsplit(".", 1)[-1].lower()
+    mime = "image/png" if ext == "png" else "image/webp" if ext == "webp" else "image/jpeg"
+    return Response(content=blob, media_type=mime, headers={"X-Content-Type-Options": "nosniff"})

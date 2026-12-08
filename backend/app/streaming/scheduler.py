@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.observability import PipelineRun
+from app.streaming.automation import expire_stale_pickups, generate_scheduled_notifications
 from app.streaming.outbox import flush_outbox
 from app.streaming.pipeline import consume_and_persist_events, run_medallion_pipeline
 
@@ -92,6 +93,8 @@ async def run_scheduled_pipeline(
         try:
             outbox_res = await flush_outbox(db, limit=200)
             consumed_res = await consume_and_persist_events(db, max_messages=300)
+            expiry_res = await expire_stale_pickups(db)
+            notif_res = await generate_scheduled_notifications(db)
             medallion_res: dict[str, Any] = {}
             if include_medallion:
                 medallion_res = await run_medallion_pipeline(db)
@@ -119,6 +122,8 @@ async def run_scheduled_pipeline(
                     "duration_ms": duration_ms,
                     "outbox": outbox_res,
                     "consumed": consumed_res,
+                    "expiry": expiry_res,
+                    "notifications": notif_res,
                     "medallion": medallion_res,
                 }
             )

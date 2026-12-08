@@ -8,7 +8,12 @@ import { AppShell } from "@/components/layout/AppShell";
 import { getCustomerProfile, getStores, getStoresGeoJSON } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
-const StoreMap = dynamic(() => import("@/components/map/StoreMap"), { ssr: false });
+const StoreMap = dynamic(() => import("@/components/map/StoreMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[460px] w-full rounded-xl bg-slate-100 animate-pulse border border-slate-200" />
+  ),
+});
 
 const CITY_PRESETS: { label: string; lat: number; lon: number }[] = [
   { label: "Bengaluru", lat: 12.9716, lon: 77.5946 },
