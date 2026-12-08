@@ -64,3 +64,42 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* =========================================
+   STOCKALI unified template token overrides
+   ========================================= */
+:root {
+  --chatcn-card: #ffffff;
+  --chatcn-primary: #2563eb;
+  --chatcn-accent: #2563eb;
+  --chatcn-fg: #0f172a;
+  --chatcn-border: #e2e8f0;
+  --chatcn-green: #059669;
+  --chatcn-amber: #d97706;
+  --chatcn-red: #dc2626;
+  --chatcn-bg: #f8fafc;
+  --cb-primary: #2563eb;
+  --cb-surface: #ffffff;
+  --cb-bg: #f8fafc;
+  --cb-c1: #2563eb;
+  --cb-c2: #06b6d4;
+  --cb-c3: #059669;
+  --cb-c4: #f59e0b;
+  --dp-brand: #059669;
+}
+
+.dark {
+  --chatcn-card: #0f172a;
+  --chatcn-primary: #3b82f6;
+  --chatcn-accent: #3b82f6;
+  --chatcn-fg: #f8fafc;
+  --chatcn-border: #1e293b;
+  --chatcn-bg: #020617;
+  --cb-primary: #06b6d4;
+  --cb-surface: #0f172a;
+  --cb-bg: #020617;
+}
+
+.fy-root {
+  --fy-a: #2563eb;
+}

@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AppShell, useSimpleMode } from "@/components/layout/AppShell";
+import DepotOrderButton from "@/components/ui/depot-order-button";
 import { ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -180,7 +181,17 @@ export default function RetailerOperationsPage() {
                   </div>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {pk.status === "packing" && (
+                  <DepotOrderButton
+                    label="Mark Ready for Pickup"
+                    doneLabel="Ready for Pickup"
+                    doneMessage={`Pickup #${pk.id.slice(0, 8)} marked ready for customer collection.`}
+                    className="!max-w-[240px]"
+                    onOrder={() => updateRetailerPickupStatus(pk.id, "ready")}
+                    onSuccess={() => void loadAll()}
+                  />
+                )}
                 {["accepted", "packing", "ready", "collected", "declined"].map((st) => (
                   <button
                     key={st}

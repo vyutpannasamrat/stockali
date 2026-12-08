@@ -84,6 +84,14 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
     runs = (
         await db.execute(select(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(15))
     ).scalars().all()
+    spark_runs = (
+        await db.execute(
+            select(PipelineRun)
+            .where(PipelineRun.pipeline_name.startswith("spark_"))
+            .order_by(PipelineRun.started_at.desc())
+            .limit(15)
+        )
+    ).scalars().all()
     dq_checks = (
         await db.execute(
             select(DataQualityCheck).order_by(DataQualityCheck.checked_at.desc()).limit(15)
@@ -94,7 +102,6 @@ async def get_observability_status(db: AsyncSession = Depends(get_db)):
     ).scalars().all()
     dlq_count = (await db.execute(select(func.count(DeadLetterEvent.id)))).scalar_one()
 
-    spark_runs = [r for r in runs if r.pipeline_name.startswith("spark_")]
     spark_streaming_lag: list[dict] = []
     if kafka_status["connected"]:
         try:

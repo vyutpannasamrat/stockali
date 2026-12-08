@@ -1,15 +1,24 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { CheckCircle2, Clock, MapPin, Sparkles } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock, MapPin, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { getPublicStoreProfile } from "@/lib/api";
+import { ProductCard, type ProductStock } from "@/components/ui/product-card";
+import { createShoppingList, getPublicStoreProfile } from "@/lib/api";
+
+function mapStockStatus(status?: string): ProductStock {
+  if (status === "out_of_stock") return "out-of-stock";
+  if (status === "low_stock") return "low-stock";
+  return "in-stock";
+}
 
 export default function StoreProfilePage() {
   const params = useParams();
   const storeId = String(params?.id || "");
   const [data, setData] = useState<any>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (storeId) {
@@ -28,6 +37,12 @@ export default function StoreProfilePage() {
   const s = data.store;
   return (
     <AppShell title={s.name} subtitle={`${s.business_category} · ${s.region}`}>
+      {toast && (
+        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 font-medium">
+          {toast}
+        </div>
+      )}
+
       <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-slate-700 font-semibold">
@@ -65,31 +80,48 @@ export default function StoreProfilePage() {
         </div>
       )}
 
-      <div className="bg-white p-5 rounded-xl border border-slate-200">
-        <h3 className="text-sm font-bold text-slate-900 mb-3">Store Catalog & Reported Availability</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="text-slate-500 border-b border-slate-200">
-              <tr>
-                <th className="py-2 pr-4">Product</th>
-                <th className="py-2 pr-4">Category</th>
-                <th className="py-2 pr-4">Price</th>
-                <th className="py-2 pr-4">Reported Stock</th>
-                <th className="py-2 pr-4">Freshness</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.catalog.map((c: any) => (
-                <tr key={c.product_id}>
-                  <td className="py-2 pr-4 font-semibold text-slate-900">{c.name}</td>
-                  <td className="py-2 pr-4 text-slate-600">{c.category}</td>
-                  <td className="py-2 pr-4">₹{c.listed_price}</td>
-                  <td className="py-2 pr-4 font-semibold">{c.stock_status} ({c.current_stock})</td>
-                  <td className="py-2 pr-4 text-slate-500">{c.is_stale ? "Stale (>48h)" : "Fresh"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">Store Catalog &amp; Reported Availability</h3>
+          <span className="text-xs text-slate-500">{data.catalog?.length || 0} products [SYNTHETIC]</span>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {(data.catalog || []).map((c: any) => (
+            <ProductCard
+              key={c.product_id}
+              title={c.name}
+              merchant={s.name}
+              badge={c.category}
+              href={`/products/${c.product_id}`}
+              price={Number(c.listed_price)}
+              currency="INR"
+              locale="en-IN"
+              stock={mapStockStatus(c.stock_status)}
+              stockCount={Number(c.current_stock ?? 0)}
+              shipping={
+                c.is_stale
+                  ? "Inventory >48h old [SYNTHETIC]"
+                  : "Local pickup available [SYNTHETIC]"
+              }
+              onAddToCart={async () => {
+                await createShoppingList({
+                  store_id: storeId,
+                  title: `${s.name} List`,
+                  allow_substitutions: true,
+                  items: [{ product_id: c.product_id, quantity: 1 }],
+                });
+                setToast(`Added ${c.name} to a shopping list for ${s.name}.`);
+              }}
+              footerSlot={
+                <Link
+                  href={`/products/${c.product_id}`}
+                  className="inline-flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3 py-1.5 transition"
+                >
+                  Check Availability <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              }
+            />
+          ))}
         </div>
       </div>
     </AppShell>

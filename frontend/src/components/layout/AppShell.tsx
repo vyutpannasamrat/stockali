@@ -77,6 +77,9 @@ function isNavHrefActive(href: string, pathname: string, currentTab: string | nu
   if (baseHref === "/retailer/operations") {
     return pathname === baseHref && !currentTab;
   }
+  if (baseHref === "/dashboard" || baseHref === "/admin") {
+    return pathname === baseHref;
+  }
   return pathname === baseHref || (baseHref !== "/" && pathname.startsWith(baseHref + "/"));
 }
 
@@ -147,6 +150,7 @@ const CUSTOMER_NAV: NavItem[] = [
 
 const RETAILER_NAV: NavItem[] = [
   { href: "/dashboard", labelKey: "nav.overview", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/sales-analytics", label: "Sales Analytics", icon: BarChart3 },
   { href: "/retailer/operations?tab=pickups", labelKey: "nav.orders", label: "Orders", icon: PackageCheck },
   { href: "/inventory", labelKey: "nav.inventory", label: "Inventory", icon: Boxes },
   { href: "/retailer/operations?tab=movements", labelKey: "nav.sales", label: "Sales", icon: ShoppingBag },
@@ -164,6 +168,7 @@ const INTELLIGENCE_NAV: NavItem[] = [
 
 const ADMIN_NAV: NavItem[] = [
   { href: "/admin", labelKey: "nav.admin", label: "Admin & Quality", icon: ShieldCheck },
+  { href: "/admin/workspace", label: "Ops Workspace", icon: LayoutDashboard },
 ];
 
 export function AppShell({

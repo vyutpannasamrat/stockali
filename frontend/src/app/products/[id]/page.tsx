@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Bell, CheckCircle2, ClipboardList, MapPin, PackageX, Store } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import DepotOrderButton from "@/components/ui/depot-order-button";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -92,7 +93,9 @@ export default function ProductDetailPage() {
       });
       setToast(`Added ${data?.product?.name || "item"} to a new shopping list for ${storeName}.`);
     } catch (err) {
-      setToast(getApiErrorMessage(err, "Sign in as a customer to add items to your shopping list."));
+      const msg = getApiErrorMessage(err, "Sign in as a customer to add items to your shopping list.");
+      setToast(msg);
+      throw new Error(msg);
     }
   }
 
@@ -252,13 +255,13 @@ export default function ProductDetailPage() {
                               ? `Low Stock (${st.current_stock} left)`
                               : `In Stock (${st.current_stock})`}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAddToList(st.store_id, st.store_name)}
-                            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-                          >
-                            <ClipboardList className="w-4 h-4" /> Add to List
-                          </button>
+                          <DepotOrderButton
+                            label="Add to List"
+                            doneLabel="Added to List"
+                            doneMessage={`Added ${data?.product?.name || "item"} to pickup list at ${st.store_name}.`}
+                            className="!max-w-[200px]"
+                            onOrder={() => handleAddToList(st.store_id, st.store_name)}
+                          />
                         </>
                       )}
                     </div>

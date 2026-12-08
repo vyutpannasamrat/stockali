@@ -2,8 +2,9 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ClipboardList, PackageCheck, Plus, Send } from "lucide-react";
+import { ClipboardList, PackageCheck, Plus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import DepotOrderButton from "@/components/ui/depot-order-button";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -197,13 +198,38 @@ export default function ShoppingListsPage() {
             Create Draft List
           </button>
         </div>
-        <input
-          type="text"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Optional note for shopkeeper (e.g., acceptable substitutions)..."
-          className="w-full text-xs border border-slate-200 rounded-lg px-3 py-1.5"
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Optional note for shopkeeper (e.g., acceptable substitutions)..."
+            className="flex-1 min-w-[220px] text-xs border border-slate-200 rounded-lg px-3 py-2"
+          />
+          <DepotOrderButton
+            label="Create & Submit to Store"
+            doneLabel="Submitted to Store"
+            doneMessage="Created and submitted shopping list for local store pickup."
+            className="!max-w-[260px]"
+            onOrder={async () => {
+              if (!storeId || !productId) {
+                throw new Error("Select a store and product first.");
+              }
+              const created = await createShoppingList({
+                store_id: storeId,
+                title,
+                shopkeeper_notes: notes,
+                allow_substitutions: true,
+                items: [{ product_id: productId, quantity: qty }],
+              });
+              await submitShoppingList(created.id);
+            }}
+            onSuccess={() => {
+              setMsg("Created and submitted shopping list for store pickup!");
+              void load();
+            }}
+          />
+        </div>
       </form>
       )}
 
@@ -288,17 +314,26 @@ export default function ShoppingListsPage() {
                 </div>
               </div>
               {sl.status === "draft" && (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={async () => {
-                      await submitShoppingList(sl.id);
-                      setMsg("Submitted shopping list to store for pickup confirmation!");
-                      await load();
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <DepotOrderButton
+                    label="Submit to Store"
+                    doneLabel="Submitted"
+                    doneMessage="Submitted shopping list to store for pickup confirmation."
+                    className="!max-w-[240px]"
+                    onOrder={async () => {
+                      try {
+                        await submitShoppingList(sl.id);
+                      } catch (e) {
+                        const errText = getApiErrorMessage(e, "Failed to submit shopping list.");
+                        setMsg(errText);
+                        throw new Error(errText);
+                      }
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-blue-600 text-white font-semibold"
-                  >
-                    <Send className="w-3 h-3" /> Submit to Store
-                  </button>
+                    onSuccess={() => {
+                      setMsg("Submitted shopping list to store for pickup confirmation!");
+                      void load();
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={async () => {

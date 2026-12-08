@@ -2,11 +2,32 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { MapPin, Search, Tag, ArrowRight, ClipboardList } from "lucide-react";
+import { MapPin, Search, ArrowRight, ClipboardList, LayoutGrid, List, Scale, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { EmptyState, ErrorBanner } from "@/components/ui/FeedbackStates";
+import { ProductCard } from "@/components/ui/product-card";
 import { getCategories, getProducts, recordCustomerEvent } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+
+const CATEGORY_IMAGES: Record<string, string> = {
+  groceries: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=640&q=80",
+  dairy: "https://images.unsplash.com/photo-1628088062854-d1870b4553da?auto=format&fit=crop&w=640&q=80",
+  beverages: "https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=640&q=80",
+  snacks: "https://images.unsplash.com/photo-1621939514649-280e2ee25f60?auto=format&fit=crop&w=640&q=80",
+  bakery: "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=640&q=80",
+  household: "https://images.unsplash.com/photo-1583947215259-38e31be8751f?auto=format&fit=crop&w=640&q=80",
+  "personal care": "https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=640&q=80",
+  electronics: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=640&q=80",
+  stationery: "https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&fit=crop&w=640&q=80",
+};
+
+function getCategoryImage(category?: string): string {
+  const key = (category ?? "").toLowerCase();
+  for (const [k, url] of Object.entries(CATEGORY_IMAGES)) {
+    if (key.includes(k)) return url;
+  }
+  return "https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=640&q=80";
+}
 
 export default function MarketplacePage() {
   const { t } = useI18n();
@@ -14,6 +35,8 @@ export default function MarketplacePage() {
   const [categories, setCategories] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [selectedCat, setSelectedCat] = useState("");
+  const [layoutMode, setLayoutMode] = useState<"grid" | "list">("grid");
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,16 +146,79 @@ export default function MarketplacePage() {
         >
           {t("customer.searchBtn")}
         </button>
+        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5">
+          <button
+            type="button"
+            onClick={() => setLayoutMode("grid")}
+            aria-label="Grid view"
+            className={`min-h-[38px] px-2.5 rounded-md inline-flex items-center gap-1 text-xs font-medium transition ${
+              layoutMode === "grid" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Grid
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutMode("list")}
+            aria-label="List view"
+            className={`min-h-[38px] px-2.5 rounded-md inline-flex items-center gap-1 text-xs font-medium transition ${
+              layoutMode === "list" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            List
+          </button>
+        </div>
       </form>
+
+      {compareIds.length > 0 && (
+        <div className="bg-slate-900 text-white px-4 py-3 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Scale className="w-4 h-4 text-blue-400 shrink-0" />
+            <span className="font-semibold">
+              Comparing {compareIds.length} product{compareIds.length > 1 ? "s" : ""}:
+            </span>
+            {products
+              .filter((p) => compareIds.includes(p.id))
+              .map((p) => (
+                <span
+                  key={p.id}
+                  className="inline-flex items-center gap-1.5 bg-slate-800 px-2.5 py-1 rounded-md"
+                >
+                  <span>{p.name}</span>
+                  <span className="text-blue-300 font-semibold">
+                    ₹{Number(p.unit_price).toFixed(2)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${p.name} from compare`}
+                    onClick={() => setCompareIds((prev) => prev.filter((id) => id !== p.id))}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setCompareIds([])}
+            className="text-slate-300 hover:text-white underline underline-offset-2"
+          >
+            Clear
+          </button>
+        </div>
+      )}
 
       {error && (
         <ErrorBanner message={error} onRetry={() => load(query, selectedCat)} />
       )}
 
       {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className={layoutMode === "grid" ? "grid sm:grid-cols-2 lg:grid-cols-3 gap-4" : "flex flex-col gap-3"}>
           {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="h-36 rounded-xl bg-slate-200 animate-pulse" />
+            <ProductCard key={n} loading layout={layoutMode} />
           ))}
         </div>
       ) : products.length === 0 ? (
@@ -154,30 +240,46 @@ export default function MarketplacePage() {
           }
         />
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className={layoutMode === "grid" ? "grid sm:grid-cols-2 lg:grid-cols-3 gap-4" : "flex flex-col gap-3"}>
           {products.map((p) => (
-            <Link
+            <ProductCard
               key={p.id}
+              layout={layoutMode}
+              title={p.name}
+              description={p.description}
+              merchant={p.sku}
+              badge={p.category}
               href={`/products/${p.id}`}
-              className="bg-white p-5 rounded-xl border border-slate-200 hover:border-blue-400 transition flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span className="inline-flex items-center gap-1 font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
-                    <Tag className="w-3 h-3" /> {p.category}
-                  </span>
-                  <span className="font-mono">{p.sku}</span>
-                </div>
-                <h3 className="font-semibold text-slate-900">{p.name}</h3>
-                <p className="text-xs text-slate-500 line-clamp-2">{p.description}</p>
-              </div>
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                <span className="font-bold text-slate-900">₹{Number(p.unit_price).toFixed(2)}</span>
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-600">
+              image={getCategoryImage(p.category)}
+              imageAlt={p.name}
+              price={Number(p.unit_price)}
+              currency="INR"
+              locale="en-IN"
+              shipping={
+                p.demand_pattern
+                  ? `Demand: ${p.demand_pattern} [SYNTHETIC]`
+                  : "Local pickup catalog [SYNTHETIC]"
+              }
+              comparable
+              compared={compareIds.includes(p.id)}
+              onComparedChange={(checked) =>
+                setCompareIds((prev) =>
+                  checked
+                    ? prev.includes(p.id)
+                      ? prev
+                      : [...prev, p.id]
+                    : prev.filter((id) => id !== p.id),
+                )
+              }
+              footerSlot={
+                <Link
+                  href={`/products/${p.id}`}
+                  className="inline-flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-2 transition"
+                >
                   Check Availability <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </Link>
+                </Link>
+              }
+            />
           ))}
         </div>
       )}

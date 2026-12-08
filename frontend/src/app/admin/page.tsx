@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { ConfirmDialog, ErrorBanner } from "@/components/ui/FeedbackStates";
 import { useI18n } from "@/lib/i18n";
@@ -129,6 +130,12 @@ export default function AdminPage() {
               {label}
             </button>
           ))}
+          <Link
+            href="/admin/workspace"
+            className="ml-auto px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold"
+          >
+            Ops Workspace (Kanban) →
+          </Link>
         </div>
       )}
 

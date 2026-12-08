@@ -171,6 +171,14 @@ export default function DashboardPage() {
               {t("dashboard.restockProducts")}
             </Link>
           </div>
+          <div className="flex justify-end">
+            <Link
+              href="/dashboard/sales-analytics"
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              Open Sales &amp; Pickup Analytics →
+            </Link>
+          </div>
 
           {/* Important Low-Stock Alerts */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
@@ -275,7 +283,13 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Link href="/forecasts" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
+                <Link
+                href="/dashboard/sales-analytics"
+                className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500"
+              >
+                Sales Analytics →
+              </Link>
+              <Link href="/forecasts" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
                   Demand Forecasting
                 </Link>
                 <Link href="/signals" className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">
