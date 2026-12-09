@@ -16,7 +16,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core.auth import require_roles
+from core.auth import has_store_access, require_roles
 from core.models import (
     AuditLog,
     CustomerEvent,
@@ -188,11 +188,16 @@ def admin_support_view(request):
 @authentication_classes([])
 def signals_events_view(request):
     if request.method == "POST":
+        from django.utils import timezone as dj_tz
+        raw_pid = request.data.get("product_id")
+        if not raw_pid:
+            return Response({"detail": "product_id is required"}, status=status.HTTP_400_BAD_REQUEST)
         ev = CustomerEvent.objects.create(
             store_id=uuid.UUID(request.data["store_id"]) if request.data.get("store_id") else None,
-            product_id=uuid.UUID(request.data["product_id"]) if request.data.get("product_id") else None,
+            product_id=uuid.UUID(str(raw_pid)),
             session_id=request.data.get("session_id", "web_session"),
             event_type=request.data.get("event_type", "view"),
+            event_date=dj_tz.now().date(),
             is_synthetic=False,
         )
         return Response({"id": str(ev.id), "event_type": ev.event_type}, status=status.HTTP_201_CREATED)
@@ -205,6 +210,8 @@ def signals_events_view(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, require_roles("retailer", "admin")])
 def store_forecasts_view(request, store_id):
+    if not has_store_access(request.user, store_id):
+        return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
     qs = Forecast.objects.filter(store_id=store_id).order_by("forecast_date")
     if request.query_params.get("product_id"):
         qs = qs.filter(product_id=request.query_params["product_id"])

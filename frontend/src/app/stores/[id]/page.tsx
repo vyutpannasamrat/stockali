@@ -6,7 +6,8 @@ import { useParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, Clock, MapPin, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ProductCard, type ProductStock } from "@/components/ui/product-card";
-import { createShoppingList, getPublicStoreProfile } from "@/lib/api";
+import { ErrorBanner } from "@/components/ui/FeedbackStates";
+import { createShoppingList, getApiErrorMessage, getPublicStoreProfile } from "@/lib/api";
 
 function mapStockStatus(status?: string): ProductStock {
   if (status === "out_of_stock") return "out-of-stock";
@@ -18,13 +19,25 @@ export default function StoreProfilePage() {
   const params = useParams();
   const storeId = String(params?.id || "");
   const [data, setData] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (storeId) {
-      getPublicStoreProfile(storeId).then(setData);
+      setError(null);
+      getPublicStoreProfile(storeId)
+        .then(setData)
+        .catch((err) => setError(getApiErrorMessage(err, "Unable to load store profile.")));
     }
   }, [storeId]);
+
+  if (error) {
+    return (
+      <AppShell title="Store Profile" subtitle="Store lookup failed">
+        <ErrorBanner message={error} />
+      </AppShell>
+    );
+  }
 
   if (!data) {
     return (

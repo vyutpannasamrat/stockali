@@ -703,3 +703,32 @@ export async function reportListing(payload: {
   const res = await api.post("/api/v1/customer/reports", payload);
   return res.data;
 }
+
+export async function getSupplierOrders() {
+  const res = await api.get("/api/v1/supplier/orders");
+  return res.data;
+}
+
+export async function decideSupplierOrder(
+  orderId: string,
+  decision: "accept" | "reject" | "dispatch" | "delivered",
+  outcome_notes?: string
+) {
+  const res = await api.post(`/api/v1/supplier/orders/${orderId}/decision`, { decision, outcome_notes });
+  return res.data;
+}
+
+export async function getRecentSearches() {
+  const res = await api.get("/api/v1/customer/recent-searches");
+  return res.data;
+}
+
+export async function saveRecentSearch(query: string) {
+  const res = await api.post("/api/v1/customer/recent-searches", { query });
+  return res.data;
+}
+
+export async function getPriceScenarios(storeId?: string) {
+  const res = await api.get("/api/v1/ds/price-scenarios", { params: storeId ? { store_id: storeId } : undefined });
+  return res.data;
+}

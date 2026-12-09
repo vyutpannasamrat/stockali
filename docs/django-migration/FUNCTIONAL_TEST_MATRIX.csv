@@ -1,0 +1,16 @@
+journey,backend_endpoints,frontend_route,db_operation,test_evidence,status
+User Registration & Login,"POST /api/v1/auth/register, /login, GET /auth/me",/login,users INSERT + SELECT,test_django_auth_register_me_and_negative_cases + Playwright E2E #1,VERIFIED
+Customer Profile & Preferences,"GET/PUT /api/v1/customer/profile, POST /verify-contact",/account,customer_profiles UPDATE,test_remaining_customer_mutations + Playwright E2E #2,VERIFIED
+Retailer Onboarding & Approval,"GET /admin/retailers/pending, POST /admin/retailers/{id}/review",/admin,users UPDATE,test_django_admin_extra_endpoints + test_remaining_admin_mutations,VERIFIED
+Store Creation & Management,"GET/POST /api/v1/stores, /retailer/stores",/inventory,stores + store_verifications INSERT,test_remaining_retailer_and_catalog_mutations,VERIFIED
+Product Creation & Discovery,"GET/POST /products, /autocomplete, /compare",/marketplace,products SELECT/INSERT,test_django_parity + Playwright E2E #2,VERIFIED
+Inventory & Batch Management,"GET/PUT /inventory/{sid}, /batches, /movements, /thresholds",/inventory,store_products + inventory_batches + stock_movements,test_remaining_retailer_and_catalog_mutations + Playwright E2E #3,VERIFIED
+Shopping Lists & Pickup Fulfillment,"CRUD /customer/shopping-lists, /submit, /pickups, /retailer/pickups",/shopping-lists,shopping_lists + pickup_requests + SELECT FOR UPDATE,test_remaining_customer_mutations + Playwright E2E #2,VERIFIED
+Pricing & Discounts,"/retailer/prices, /prices/bulk, /history, /discounts",/inventory,price_records + price_history + discount_recommendations,test_remaining_retailer_and_catalog_mutations,VERIFIED
+CSV & File Imports,"/retailer/catalog/import-csv, /import-file, /export-csv",/inventory,products + store_products,test_remaining_retailer_and_catalog_mutations,VERIFIED
+Document & Image Uploads,"/retailer/verification/upload, /documents, /products/{id}/image",/admin,MinIO private bucket + store_verifications,test_remaining_retailer_and_catalog_mutations + test_phase5_security,VERIFIED
+Notifications & Expiry Scheduler,"/customer/notifications, /retailer/notifications, /scheduler/run",/shopping-lists,notifications + audit_logs + Celery,test_phase6_celery_tasks_and_observability,VERIFIED
+Forecasting & Recommendations,"/forecasts/*, /analytics/replenishment, /ds/*",/forecasts,forecasts + model_experiments + replenishment_recommendations,test_phase6_ml_tiers_and_forecast_parity + Playwright E2E #3/#4,VERIFIED
+Maps & Geospatial Discovery,"GET /stores?lat&lon, /stores/geojson",/map,PostGIS geography(Point 4326) distance_lte,test_phase3_spatial_query_and_postgis + Playwright E2E #2,VERIFIED
+GraphX & Observability,"/graphs/*, /observability/status, /spark/reconciliation",/dashboard/graph-explorer,MinIO stockali-gold parquet + pipeline_runs,test_phase6_minio_and_graphx_parquet_artifacts + Playwright E2E #4,VERIFIED
+Admin Governance,"/admin/verifications, /support-requests, /audit-logs, /settings, /duplicates",/admin,store_verifications + support_requests + audit_logs + platform_settings,test_remaining_admin_mutations + Playwright E2E #5,VERIFIED

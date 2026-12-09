@@ -19,37 +19,6 @@ services:
       timeout: 5s
       retries: 10
 
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: stockali_backend
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      DATABASE_URL: ${DATABASE_URL}
-      SECRET_KEY: ${SECRET_KEY}
-      ALGORITHM: ${ALGORITHM}
-      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES}
-      ENVIRONMENT: ${ENVIRONMENT}
-      CORS_ORIGINS: ${CORS_ORIGINS}
-      DATA_IS_SYNTHETIC: ${DATA_IS_SYNTHETIC}
-      RANDOM_SEED: ${RANDOM_SEED}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-stockali_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-stockali_minio_secret}
-      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
-      APICURIO_REGISTRY_URL: ${APICURIO_REGISTRY_URL:-http://apicurio:8080/apis/registry/v2}
-    volumes:
-      - ./backend:/app
-      - ./data:/data:ro
-    ports:
-      - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
   frontend:
     build:
       context: ./frontend
@@ -65,7 +34,8 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      django_backend:
+        condition: service_healthy
     command: pnpm dev
 
   # ── V3 Lakehouse Profile: MinIO Object Storage (Bronze/Silver/Gold) ────────
@@ -200,7 +170,12 @@ services:
     volumes:
       - ./backend_django:/app
     ports:
-      - "8002:8002"
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
     depends_on:
       db:
         condition: service_healthy
@@ -224,6 +199,11 @@ services:
       SECRET_KEY: ${SECRET_KEY}
     volumes:
       - ./backend_django:/app
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A stockali_django status || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
     depends_on:
       db:
         condition: service_healthy

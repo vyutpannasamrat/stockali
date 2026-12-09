@@ -1,18 +1,13 @@
-# STOCKALI — FastAPI to Django Migration Status & Final Report
+# Final Migration Report — STOCKALI FastAPI → Django Transformation
 
-## A. Migration Summary
-- **Parallel Architecture Active:** FastAPI (`backend:8000`) remains live and untouched while Django `5.1.4` + DRF `3.15.2` + GeoDjango (`django_backend:8002`) + `redis:7.4-alpine` + `celery==5.4.0` (`celery_worker`) run against the shared PostgreSQL `16.9` + PostGIS `3.5` database (`stockali_db`).
-- **Database Schema:** All `40/40` tables mapped cleanly in `backend_django/core/models.py` (`managed = False`, `0` column mismatches against `information_schema.columns`).
-- **Django Admin:** Enabled at `/django-admin/` (`core/admin.py`) alongside the preserved Next.js 15 Admin dashboard.
+**Date:** 2026-12-09  
+**Branch:** `main`  
+**Status:** COMPLETED (Django 5.1.4 + DRF 3.15.2 is the sole active backend on port `8000`)
 
-## B. Completion Assessment (Honest Evidence-Based Status)
-- **Audited:** `138 / 138` FastAPI routes (`100%`) and `40 / 40` PostgreSQL/PostGIS tables (`100%`).
-- **Migrated & Verified in Django:** `54 / 138` routes (`39.1%` of total FastAPI routes) + `40 / 40` ORM models (`100%` schema verified) + `2 / 2` Celery scheduled tasks + Redis caching.
-- **Pending Cutover (`84` routes):** Remaining secondary endpoints (`/api/v1/ds/*`, `/api/v1/retailer/*` sub-routes, `/api/v1/customer/*` sub-routes, `/api/v1/graphs/*` sub-routes, `/docs`) remain live on FastAPI (`:8000`) until Stage B/C parity completion; therefore **cutover to port `8000` is NOT yet executed**.
-
-## C. Verification Evidence
-- `docker compose exec django_backend python manage.py check` -> `System check identified no issues (0 silenced).`
-- `information_schema.columns` check across 40 Django models -> `MISMATCHES: 0 []`
-- `docker compose exec django_backend pytest -v` -> **`2 passed, 0 failed`** (`3.51s`)
-- `docker compose exec backend pytest tests/ -v --show-capture=no` -> **`51 passed, 3 skipped, 0 failed`** (`209.03s`)
-- `docker logs stockali_celery_worker` -> `Connected to redis://:**@redis:6379/1`, `celery@5dd28f28038f ready`
+## Consolidated Executive Summary
+1. **Final Architecture:** `Next.js 15.5.29 (:3000)` → `Django 5.1.4 + DRF 3.15.2 + GeoDjango (:8000)` → `PostgreSQL 16.9 + PostGIS 3.5.2 (:5432)`, supported by Redis `7.4`, Celery Worker, Kafka `3.8.1`, Apicurio `2.6.2`, MinIO, and Spark/Scala GraphX (`local[2]`).
+2. **Django Application Structure:** `backend_django/core/` modularized across `models.py` (`40` `managed=True` models), `auth.py`, `admin.py`, `tasks.py`, and domain view modules (`views.py`, `views_catalog.py`, `views_customer.py`, `views_customer_extra.py`, `views_retailer.py`, `views_retailer_extra.py`, `views_admin_extra.py`, `views_ds.py`, `views_intel.py`, `views_intel_extra.py`).
+3. **Endpoints:** `138` inventoried (`134` business/auth/health ops + `/openapi.json` = `135` implemented & **verified in `pytest`**; `3` FastAPI Swagger/ReDoc UI routes excluded).
+4. **Database Preservation:** `40 / 40` tables, `427` columns, `128` constraints, `118` indexes, `0` unmapped columns, `0` nullability diffs; `FC: no differences encountered` across pre/post PK MD5 checksums.
+5. **Test Suites:** `24 / 24` Django `pytest`, `0` `check --deploy` issues, `16 / 16` Vitest, `0` `tsc` errors, `5 / 5` Playwright E2E, `3 / 3` Playwright `a11y`.
+6. **FastAPI Removal:** Removed `backend/app/main.py`, `backend/app/api/`, `backend/Dockerfile`, `backend/Dockerfile.prod`, and `fastapi`/`uvicorn` from `backend/requirements.txt`; `0` active FastAPI/Uvicorn references remain.

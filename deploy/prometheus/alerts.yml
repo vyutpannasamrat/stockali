@@ -1,0 +1,50 @@
+groups:
+  - name: stockali_production_alerts
+    rules:
+      - alert: StockaliDjangoDown
+        expr: up{job="stockali-django"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "STOCKALI Django backend is unreachable"
+
+      - alert: StockaliDatabaseDown
+        expr: stockali_db_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL/PostGIS connectivity failed"
+
+      - alert: StockaliRedisDown
+        expr: stockali_redis_up == 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "Redis cache/broker connectivity failed"
+
+      - alert: StockaliMinIODown
+        expr: stockali_minio_up == 0
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: "MinIO object storage unreachable"
+
+      - alert: StockaliElevated5xxRate
+        expr: sum(rate(stockali_http_requests_total{status=~"5.."}[5m])) > 0.05
+        for: 3m
+        labels:
+          severity: high
+        annotations:
+          summary: "Elevated HTTP 5xx error rate on Django API"
+
+      - alert: StockaliAuthFailureSpike
+        expr: rate(stockali_auth_failures_total[5m]) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unusual 401/403 authentication failure rate"

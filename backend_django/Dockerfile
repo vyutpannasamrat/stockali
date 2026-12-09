@@ -15,6 +15,6 @@ RUN pip install --no-cache-dir --default-timeout=120 -r requirements.txt
 
 COPY . .
 
-EXPOSE 8002
+EXPOSE 8000
 
-CMD ["gunicorn", "stockali_django.wsgi:application", "--bind", "0.0.0.0:8002", "--workers", "2", "--timeout", "120"]
+CMD ["gunicorn", "stockali_django.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--preload", "--timeout", "120"]

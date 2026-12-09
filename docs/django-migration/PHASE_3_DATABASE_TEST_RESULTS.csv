@@ -1,0 +1,12 @@
+test_id,category,test_name,status,evidence
+P3-DB-01,Schema Parity,Audit 40 app tables & 427 columns vs Django models (0 unmapped / 0 null diffs),PASS,audit_db_post.json
+P3-DB-02,Backup & Restore,pg_dump custom backup & isolated pg_restore into stockali_phase3_clone,PASS,FC: no differences encountered
+P3-DB-03,Fresh Init,Empty PostGIS DB migrate from scratch (stockali_phase3_fresh),PASS,core.0001_initial OK + No changes detected
+P3-DB-04,Upgrade & Rollback,Clone migrate --fake-initial + migrate core zero --fake + re-apply,PASS,showmigrations core [X] 0001_initial
+P3-DB-05,Data Preservation,Pre vs Post live DB row counts and PK MD5 checksums across 40 tables,PASS,FC: no differences encountered
+P3-DB-06,Record Counts & Alembic,test_phase3_record_counts_and_alembic_preserved,PASS,pytest (14 passed)
+P3-DB-07,FK & Unique Constraints,test_phase3_foreign_key_and_unique_constraints,PASS,pytest (14 passed)
+P3-DB-08,PostGIS Spatial Query,test_phase3_spatial_query_and_postgis,PASS,pytest (14 passed)
+P3-DB-09,Decimal Timezone & JSON,test_phase3_decimal_timezone_and_json_fields,PASS,pytest (14 passed)
+P3-DB-10,Transactions & Concurrency,test_phase3_transaction_rollback_and_concurrent_reads,PASS,pytest (14 passed)
+P3-DB-11,API Regression,All 9 Phase 2 Django API parity tests (85 endpoints + RBAC),PASS,pytest (14 passed)

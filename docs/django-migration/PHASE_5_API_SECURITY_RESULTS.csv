@@ -1,0 +1,12 @@
+test_id,owasp_category,test_case,status,evidence
+P5-SEC-01,A07 Auth Failures,Expired JWT rejected with 401,PASS,test_phase5_jwt_security_and_no_password_leak
+P5-SEC-02,A07 Auth Failures,Tampered JWT signature rejected with 401,PASS,test_phase5_jwt_security_and_no_password_leak
+P5-SEC-03,A07 Auth Failures,Wrong JWT audience rejected with 401,PASS,test_phase5_jwt_security_and_no_password_leak
+P5-SEC-04,A07 Auth Failures,Inactive user account rejected on login (401),PASS,test_phase5_jwt_security_and_no_password_leak
+P5-SEC-05,A02 Crypto/Exposure,No hashed_password in /auth/me response,PASS,test_phase5_jwt_security_and_no_password_leak
+P5-SEC-06,A01 Broken Access Control,Cross-user IDOR blocked on customer shopping lists,PASS,test_phase5_cross_user_and_cross_store_idor_isolation
+P5-SEC-07,A01 Broken Access Control,Cross-store IDOR blocked on inventory/sales/forecasts/docs (403),PASS,test_phase5_cross_user_and_cross_store_idor_isolation
+P5-SEC-08,A01 Path Traversal,../etc/passwd in verification doc_id returns 404,PASS,test_phase5_upload_traversal_sqli_and_validation
+P5-SEC-09,A04 Insecure Design,Disallowed .exe upload rejected with 400,PASS,test_phase5_upload_traversal_sqli_and_validation
+P5-SEC-10,A03 Injection,SQLi payloads in product search/autocomplete safely parameterized,PASS,test_phase5_upload_traversal_sqli_and_validation
+P5-SEC-11,A05 Security Misconfig,manage.py check --deploy (ENVIRONMENT=production) zero warnings,PASS,System check identified no issues (0 silenced)

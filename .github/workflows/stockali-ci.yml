@@ -1,0 +1,68 @@
+name: STOCKALI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-django:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_DB: stockali
+          POSTGRES_USER: stockali
+          POSTGRES_PASSWORD: ci_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U stockali -d stockali"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install GDAL & Python deps
+        run: |
+          sudo apt-get update && sudo apt-get install -y gdal-bin libgdal-dev libpq-dev
+          pip install -r backend_django/requirements.txt
+      - name: Django Production Deploy Check & Migrations
+        working-directory: backend_django
+        env:
+          ENVIRONMENT: production
+          SECRET_KEY: ci-only-secret-key-at-least-50-chars-long-for-deploy-check
+          ALLOWED_HOSTS: localhost,127.0.0.1
+          CORS_ORIGINS: http://localhost:3000
+          DATABASE_URL: postgresql://stockali:ci_password@localhost:5432/stockali
+          REDIS_URL: redis://localhost:6379/0
+        run: |
+          python manage.py check --deploy
+          python manage.py migrate --noinput
+          python manage.py collectstatic --noinput
+
+  frontend-nextjs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install, Typecheck & Test
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          npx tsc --noEmit
+          pnpm test

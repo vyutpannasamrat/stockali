@@ -140,7 +140,13 @@ def shopping_lists_view(request):
             )
         return Response(out)
 
-    store_id = uuid.UUID(request.data["store_id"])
+    raw_sid = request.data.get("store_id")
+    if not raw_sid:
+        return Response({"detail": "store_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        store_id = uuid.UUID(str(raw_sid))
+    except ValueError:
+        return Response({"detail": "Invalid store_id"}, status=status.HTTP_400_BAD_REQUEST)
     sv = StoreVerification.objects.filter(store_id=store_id).first()
     if sv and sv.status == "suspended":
         return Response({"detail": "Store is suspended"}, status=status.HTTP_403_FORBIDDEN)
@@ -197,7 +203,7 @@ def submit_shopping_list_view(request, list_id):
         pk.estimated_total = total
         pk.save(update_fields=["estimated_total"])
         sl.status = "submitted"
-        sl.save(update_fields=["status", "updated_at"])
+        sl.save(update_fields=["status"])
     return Response({"pickup_request_id": str(pk.id), "status": pk.status, "estimated_total": float(pk.estimated_total)}, status=status.HTTP_201_CREATED)
 
 

@@ -1,0 +1,10 @@
+role,endpoint_group,allowed_methods,object_isolation,verified_status
+anonymous,"/api/v1/health, /api/v1/stores, /api/v1/products*, /api/v1/signals/summary, /api/v1/forecasts/compare",GET,Public catalog & aggregate research only,PASS (pytest)
+anonymous,"/api/v1/auth/login, /api/v1/auth/register",POST,Public auth endpoints,PASS (pytest)
+anonymous,"/api/v1/customer/*, /api/v1/retailer/*, /api/v1/ds/*, /api/v1/admin/*",ALL,Blocked with 401 Unauthorized,PASS (pytest)
+customer,"/api/v1/customer/profile, shopping-lists, pickups, notifications",GET/POST/PATCH/DELETE,Strict user_id=request.user.id isolation; cross-user returns 404/403,PASS (pytest)
+customer,"/api/v1/retailer/*, /api/v1/ds/*, /api/v1/admin/*, /api/v1/analytics/admin/overview",ALL,Blocked with 403 Forbidden,PASS (pytest)
+staff,"Store-scoped inventory, pickups, verification docs (per permissions_json)",GET/POST/PUT/PATCH,Restricted to assigned StoreStaff stores with matching permission,VERIFIED IN CODE (auth.py)
+retailer,"/api/v1/retailer/*, /api/v1/inventory/*, /api/v1/sales/*, /api/v1/forecasts/store/*, /api/v1/ds/*, /api/v1/graphs/*",GET/POST/PUT/PATCH,Strict has_store_access(user, store_id); cross-store returns 403,PASS (pytest)
+retailer,"/api/v1/admin/*, /api/v1/analytics/admin/overview",ALL,Blocked with 403 Forbidden,PASS (pytest)
+admin,"/api/v1/admin/*, /api/v1/analytics/admin/overview + all stores",ALL,Full platform governance access,PASS (pytest)

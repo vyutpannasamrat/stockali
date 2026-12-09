@@ -1,0 +1,20 @@
+domain,capability,priority,status,evidence_or_gap
+Customer Experience,Registration / Login / Profile / I18N (EN/TE/HI/PA) / Shopping Lists / Pickups / Anonymization,P0,VERIFIED,Playwright E2E #1-#2 + Vitest i18n (4/4) + pytest
+Customer Experience,Store Profile Error Handling (/stores/[id]),P1,VERIFIED,Fixed hanging Loading state in stores/[id]/page.tsx + tsc 0 errors
+Customer Experience,Contact Verification OTP,P1,PARTIAL (SIMULATED),Demo OTP 123456; no live SMS/SMTP gateway
+Retailer Experience,Onboarding / Verification Docs / Multi-Store / Inventory / Batches / Pricing / CSV+XLSX,P0,VERIFIED,test_remaining_retailer_and_catalog_mutations + Playwright E2E #3
+Retailer Experience,Sales Analytics Studio (/dashboard/sales-analytics),P1,VERIFIED,Wired to live Django APIs with INR & [SYNTHETIC] badges
+Supplier Experience,Retailer-Managed Supplier Lead Times & Restock Records,P1,VERIFIED,restock-categories & restock-records endpoints tested
+Supplier Experience,Dedicated External Supplier Portal (SUP-01),P2,MISSING (ROADMAP),No separate authenticated supplier login portal yet
+Marketplace,Catalog Search / Compare / INR / Store Stock Badges,P0,VERIFIED,/marketplace + /products/[id] + Playwright E2E #2
+Order Management,Pay-at-Store Pickup Reservation + FOR UPDATE Locking + Auto-Expiry,P0,VERIFIED,Celery expire_stale_pickups_task + pytest
+Inventory Intelligence,ABC-XYZ / Anomalies / Replenishment / Safety Stock,P1,VERIFIED,test_django_ds_and_analytics_endpoints + Playwright E2E #3
+Demand Forecasting,F0-F3 Signal Tiers (72 Experiments) + Fixed-Origin Rolling CV,P0,VERIFIED,test_phase6_ml_tiers_and_forecast_parity + mobile a11y fixed
+Pricing Intelligence,Price Records / History / Bulk Update / Discount Decisions,P1,VERIFIED,test_remaining_retailer_and_catalog_mutations
+Analytics & Reporting,Admin Overview / Dashboard / Stockouts / Exports,P1,VERIFIED,test_django_ds_and_analytics_endpoints + export-csv
+Administration & Governance,Next.js /admin + /admin/workspace + Django Admin + Audit Logs,P0,VERIFIED,Playwright E2E #5 + /django-admin/ HTTP 200
+Notifications,In-App Alerts + Expiry & Low-Stock Celery Tasks,P1,VERIFIED,test_phase6_celery_tasks_and_observability
+Search & Discovery,Autocomplete / Popular Searches / Typo-Tolerant & Alt-Name Search,P1,VERIFIED,test_django_parity + Playwright E2E #2
+Geospatial Intelligence,PostGIS 4326 Discovery + GeoJSON + Leaflet Map + 6 City Presets,P0,VERIFIED,test_phase3_spatial_query_and_postgis + Playwright E2E #2
+Data Engineering,Kafka (6 Topics) + Apicurio + MinIO (3 Buckets) + Spark/GraphX local[2],P1,VERIFIED_WITH_DISCLOSURE,test_phase6_minio_and_graphx_parquet_artifacts (local[2] Spark)
+ML Functionality,ModelExperiment + Forecast Persistence + GraphX Communities,P1,VERIFIED_WITH_DISCLOSURE,72/72 experiments; [SYNTHETIC] data disclosed

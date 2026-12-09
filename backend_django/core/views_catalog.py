@@ -149,6 +149,8 @@ def popular_searches_view(request):
 @api_view(["GET"])
 @authentication_classes([])
 def product_compare_view(request):
+    product_id = (request.query_params.get("product_id") or "").strip()
+    product_ids = (request.query_params.get("product_ids") or "").strip()
     q = (request.query_params.get("q") or "").strip()
     category = (request.query_params.get("category") or "").strip()
     lat = request.query_params.get("lat")
@@ -157,6 +159,10 @@ def product_compare_view(request):
     sort_by = request.query_params.get("sort_by", "distance")
 
     prod_qs = Product.objects.all()
+    if product_id:
+        prod_qs = prod_qs.filter(id=product_id)
+    elif product_ids:
+        prod_qs = prod_qs.filter(id__in=[p.strip() for p in product_ids.split(",") if p.strip()])
     if q:
         prod_qs = prod_qs.filter(Q(name__icontains=q) | Q(sku__icontains=q) | Q(brand__icontains=q))
     if category:
@@ -261,7 +267,7 @@ def inventory_health_view(request):
     return Response({"total_skus": total, "healthy": healthy, "low_stock": low, "out_of_stock": oos, "data_note": "[SYNTHETIC]"})
 
 
-@api_view(["PATCH"])
+@api_view(["PUT", "PATCH"])
 @permission_classes([IsAuthenticated, require_roles("retailer", "staff", "admin")])
 def update_inventory_view(request, store_id, product_id):
     if not has_store_access(request.user, store_id, permission="inventory"):
@@ -333,6 +339,50 @@ def store_sales_view(request, store_id):
         qs = qs.filter(product_id=request.query_params["product_id"])
     rows = qs.values("sale_date").annotate(units_sold=Sum("units_sold"), revenue=Sum("revenue")).order_by("sale_date")
     return Response([{"sale_date": r["sale_date"].isoformat(), "units_sold": int(r["units_sold"]), "revenue": float(r["revenue"])} for r in rows])
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, require_roles("retailer", "staff", "admin")])
+def inventory_snapshots_view(request, store_id):
+    if not has_store_access(request.user, store_id, permission="inventory"):
+        return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+    qs = InventorySnapshot.objects.filter(store_id=store_id).order_by("-snapshot_date")[:100]
+    return Response(
+        [
+            {
+                "id": str(s.id),
+                "store_id": str(s.store_id),
+                "product_id": str(s.product_id),
+                "snapshot_date": s.snapshot_date.isoformat(),
+                "closing_stock": s.closing_stock,
+                "stock_out_flag": s.stock_out_flag,
+            }
+            for s in qs
+        ]
+    )
+
+
+@api_view(["GET"])
+@authentication_classes([])
+def product_image_view(request, product_id):
+    from pathlib import Path
+
+    prod = Product.objects.filter(id=product_id).first()
+    if not prod or not prod.image_url or not (prod.image_url.startswith("s3://") or prod.image_url.startswith("local://")):
+        return Response({"detail": "Product image not found"}, status=status.HTTP_404_NOT_FOUND)
+    blob = None
+    if prod.image_url.startswith("local://"):
+        rel = prod.image_url.replace("local://", "").lstrip("/").replace("..", "")
+        p = Path("/app/private_uploads") / rel
+        if p.exists():
+            blob = p.read_bytes()
+    if blob is None:
+        return Response({"detail": "Product image unavailable"}, status=status.HTTP_404_NOT_FOUND)
+    ext = prod.image_url.rsplit(".", 1)[-1].lower()
+    mime = "image/png" if ext == "png" else "image/webp" if ext == "webp" else "image/jpeg"
+    resp = HttpResponse(blob, content_type=mime)
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @api_view(["GET"])

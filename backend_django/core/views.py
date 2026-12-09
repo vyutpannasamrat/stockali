@@ -13,9 +13,10 @@ from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Q
 from rest_framework import status
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 
 from core.auth import (
     create_access_token,
@@ -94,6 +95,7 @@ def health_view(request):
 
 @api_view(["POST"])
 @authentication_classes([])
+@throttle_classes([ScopedRateThrottle])
 def login_view(request):
     username = request.data.get("username") or request.POST.get("username")
     password = request.data.get("password") or request.POST.get("password")
@@ -120,6 +122,9 @@ def login_view(request):
     )
 
 
+login_view.cls.throttle_scope = "login"
+
+
 @api_view(["POST"])
 @authentication_classes([])
 def register_view(request):
@@ -136,7 +141,7 @@ def register_view(request):
     user = User.objects.create(
         username=username,
         hashed_password=hash_password(password),
-        role="customer",
+        role="supplier" if role == "supplier" else "customer",
         retailer_status="pending" if role == "retailer" else None,
         business_name=(request.data.get("business_name") or "").strip() or None,
         business_category=(request.data.get("business_category") or "").strip() or None,
@@ -176,9 +181,16 @@ def me_view(request):
     )
 
 
-@api_view(["GET"])
-@authentication_classes([])
+@api_view(["GET", "POST"])
 def list_stores_view(request):
+    if request.method == "POST":
+        user = request.user
+        if not user or not getattr(user, "is_authenticated", False):
+            return Response({"detail": "Authentication credentials were not provided."}, status=status.HTTP_401_UNAUTHORIZED)
+        if user.role not in ("retailer", "admin"):
+            return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+        from core.views_retailer import create_retailer_store_view
+        return create_retailer_store_view(request._request)
     lat = request.query_params.get("lat")
     lon = request.query_params.get("lon")
     radius_km = float(request.query_params.get("radius_km", 25))
@@ -363,7 +375,7 @@ def trigger_pickup_expiry_view(request):
 @api_view(["GET"])
 @authentication_classes([])
 def forecasts_compare_view(request):
-    exps = ModelExperiment.objects.order_by("-evaluated_at")[:50]
+    exps = ModelExperiment.objects.order_by("-evaluated_at")[:200]
     return Response(
         {
             "experiments": [

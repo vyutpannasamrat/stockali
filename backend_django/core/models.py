@@ -23,7 +23,7 @@ class User(models.Model):
         return True
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "users"
 
 
@@ -33,19 +33,21 @@ class Store(models.Model):
     name = models.CharField(max_length=128)
     region = models.CharField(max_length=64)
     store_type = models.CharField(max_length=32, default="kirana")
-    address = models.CharField(max_length=256, null=True, blank=True)
-    operating_hours = models.CharField(max_length=128, null=True, blank=True)
+    address = models.CharField(max_length=256, default="")
+    operating_hours = models.CharField(max_length=128, default="08:00 - 22:00")
     contact_phone = models.CharField(max_length=32, null=True, blank=True)
     pickup_supported = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
     latitude = models.FloatField()
     longitude = models.FloatField()
     location = gis_models.PointField(geography=True, srid=4326)
+    locality_id = models.UUIDField(null=True, blank=True)
+    dataset_version = models.CharField(max_length=32, null=True, blank=True)
     is_synthetic = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "stores"
 
 
@@ -71,7 +73,7 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "products"
 
 
@@ -91,7 +93,7 @@ class StoreProduct(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "store_products"
 
 
@@ -110,7 +112,7 @@ class StoreVerification(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "store_verifications"
 
 
@@ -126,7 +128,7 @@ class StoreStaff(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "store_staff"
 
 
@@ -141,7 +143,7 @@ class ShoppingList(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "shopping_lists"
 
 
@@ -150,9 +152,11 @@ class ShoppingListItem(models.Model):
     shopping_list_id = models.UUIDField()
     product_id = models.UUIDField()
     quantity = models.IntegerField(default=1)
+    listed_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    acceptable_substitution = models.CharField(max_length=160, null=True, blank=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "shopping_list_items"
 
 
@@ -173,7 +177,7 @@ class PickupRequest(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "pickup_requests"
 
 
@@ -188,7 +192,7 @@ class PickupRequestItem(models.Model):
     proposed_substitution = models.CharField(max_length=160, null=True, blank=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "pickup_request_items"
 
 
@@ -204,7 +208,7 @@ class Notification(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "notifications"
 
 
@@ -214,12 +218,12 @@ class AuditLog(models.Model):
     actor_role = models.CharField(max_length=32)
     action = models.CharField(max_length=96)
     target_type = models.CharField(max_length=48)
-    target_id = models.CharField(max_length=96, null=True, blank=True)
+    target_id = models.CharField(max_length=96, default="")
     details_json = models.TextField(default="{}")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "audit_logs"
 
 
@@ -235,20 +239,20 @@ class SupportRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "support_requests"
 
 
 class ModelExperiment(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    run_id = models.UUIDField()
+    run_id = models.UUIDField(null=True, blank=True)
     store_id = models.UUIDField(null=True, blank=True)
     experiment_name = models.CharField(max_length=128)
     model_tier = models.CharField(max_length=16)
     model_name = models.CharField(max_length=64)
     horizon_days = models.IntegerField(default=7)
-    wape = models.FloatField()
-    mase = models.FloatField()
+    wape = models.FloatField(null=True, blank=True)
+    mase = models.FloatField(null=True, blank=True)
     relative_wape_improvement = models.FloatField(null=True, blank=True)
     ci_lower = models.FloatField(null=True, blank=True)
     ci_upper = models.FloatField(null=True, blank=True)
@@ -256,11 +260,16 @@ class ModelExperiment(models.Model):
     random_seed = models.IntegerField(default=42)
     n_series = models.IntegerField(default=0)
     n_folds = models.IntegerField(default=4)
+    feature_importance_json = models.TextField(null=True, blank=True)
+    error_distribution_json = models.TextField(null=True, blank=True)
+    dataset_version = models.CharField(max_length=64, null=True, blank=True)
+    feature_version = models.CharField(max_length=64, null=True, blank=True)
+    evaluation_status = models.CharField(max_length=32, default="valid")
     is_synthetic = models.BooleanField(default=True)
     evaluated_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "model_experiments"
 
 
@@ -273,12 +282,13 @@ class PipelineRun(models.Model):
     records_out = models.IntegerField(default=0)
     duplicates_dropped = models.IntegerField(default=0)
     dlq_count = models.IntegerField(default=0)
-    metadata_json = models.TextField(default="{}")
+    metadata_json = models.TextField(null=True, blank=True, default="{}")
+    error_message = models.TextField(null=True, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "pipeline_runs"
 
 
@@ -291,10 +301,12 @@ class Sale(models.Model):
     revenue = models.DecimalField(max_digits=12, decimal_places=2)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     is_promo = models.BooleanField(default=False)
+    transaction_id = models.UUIDField(null=True, blank=True)
+    dataset_version = models.CharField(max_length=32, null=True, blank=True)
     is_synthetic = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "sales"
 
 
@@ -308,25 +320,25 @@ class InventorySnapshot(models.Model):
     is_synthetic = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "inventory_snapshots"
 
 
 class CustomerEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     store_id = models.UUIDField(null=True, blank=True)
-    product_id = models.UUIDField(null=True, blank=True)
+    product_id = models.UUIDField()
     user_id = models.UUIDField(null=True, blank=True)
     session_id = models.CharField(max_length=64)
     event_type = models.CharField(max_length=32)
-    event_date = models.DateField(null=True, blank=True)
+    event_date = models.DateField()
     is_bot_suspected = models.BooleanField(default=False)
     is_deduplicated = models.BooleanField(default=True)
     is_synthetic = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "customer_events"
 
 
@@ -341,18 +353,21 @@ class RestockRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "restock_requests"
 
 
 class Forecast(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    run_id = models.UUIDField(null=True, blank=True)
     store_id = models.UUIDField()
     product_id = models.UUIDField()
+    forecast_origin = models.DateField(null=True, blank=True)
     forecast_date = models.DateField()
     horizon_days = models.IntegerField(default=7)
     model_tier = models.CharField(max_length=16)
     model_name = models.CharField(max_length=64)
+    model_version = models.CharField(max_length=64, null=True, blank=True)
     predicted_units = models.FloatField()
     confidence_lower = models.FloatField(null=True, blank=True)
     confidence_upper = models.FloatField(null=True, blank=True)
@@ -360,29 +375,32 @@ class Forecast(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "forecasts"
 
 
 class ReplenishmentRecommendation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    run_id = models.UUIDField(null=True, blank=True)
     store_id = models.UUIDField()
     product_id = models.UUIDField()
     model_tier = models.CharField(max_length=16, default="F2")
     current_stock = models.IntegerField()
     pending_orders = models.IntegerField(default=0)
     lead_time_days = models.IntegerField(default=3)
-    forecast_demand_lead_time = models.FloatField(default=0.0)
+    forecast_demand_lead_time = models.FloatField(null=True, blank=True, default=0.0)
     safety_stock = models.IntegerField(default=5)
     suggested_reorder_qty = models.IntegerField(default=0)
-    days_of_stock_remaining = models.FloatField(default=0.0)
+    days_of_stock_remaining = models.FloatField(null=True, blank=True, default=0.0)
     risk_level = models.CharField(max_length=16, default="low")
-    explanation = models.TextField(null=True, blank=True)
+    forecast_status = models.CharField(max_length=32, default="available")
+    unavailable_reason = models.CharField(max_length=256, null=True, blank=True)
+    explanation = models.TextField(default="")
     is_synthetic = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "replenishment_recommendations"
 
 
@@ -391,17 +409,20 @@ class CustomerProfile(models.Model):
     user_id = models.UUIDField(unique=True)
     preferred_language = models.CharField(max_length=16, default="en")
     search_radius_km = models.FloatField(default=15.0)
-    default_lat = models.FloatField(null=True, blank=True)
-    default_lon = models.FloatField(null=True, blank=True)
+    default_lat = models.FloatField(default=12.9716)
+    default_lon = models.FloatField(default=77.5946)
     saved_locations_json = models.TextField(default="[]")
     notification_prefs_json = models.TextField(default="{}")
     privacy_settings_json = models.TextField(default="{}")
     saved_product_ids_json = models.TextField(default="[]")
+    phone = models.CharField(max_length=32, null=True, blank=True)
+    email = models.CharField(max_length=128, null=True, blank=True)
+    phone_verified = models.BooleanField(default=False)
     email_verified = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "customer_profiles"
 
 
@@ -421,7 +442,7 @@ class InventoryBatch(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "inventory_batches"
 
 
@@ -432,12 +453,12 @@ class StockMovement(models.Model):
     batch_id = models.UUIDField(null=True, blank=True)
     movement_type = models.CharField(max_length=32)
     quantity_delta = models.IntegerField()
-    reason = models.CharField(max_length=256, null=True, blank=True)
+    reason = models.CharField(max_length=256, default="")
     created_by = models.CharField(max_length=64, default="system")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "stock_movements"
 
 
@@ -453,7 +474,7 @@ class PriceRecord(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "price_records"
 
 
@@ -468,7 +489,7 @@ class PriceHistory(models.Model):
     changed_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "price_history"
 
 
@@ -486,7 +507,7 @@ class CustomRestockCategory(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "custom_restock_categories"
 
 
@@ -503,7 +524,7 @@ class RestockRecord(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "restock_records"
 
 
@@ -514,13 +535,16 @@ class DiscountRecommendation(models.Model):
     current_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     purchase_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     recommended_discount_pct = models.FloatField()
+    expected_revenue = models.FloatField(default=0.0)
+    expected_margin_pct = models.FloatField(default=0.0)
+    decision_action = models.CharField(max_length=32, default="discount")
     reasoning = models.TextField(default="")
     status = models.CharField(max_length=32, default="pending")
     is_published = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "discount_recommendations"
 
 
@@ -532,25 +556,28 @@ class StoreHighlight(models.Model):
     reason = models.CharField(max_length=256)
     status = models.CharField(max_length=32, default="suggested")
     is_pinned = models.BooleanField(default=False)
+    is_sponsored = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "store_highlights"
 
 
 class PlatformSetting(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     value_json = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "platform_settings"
 
 
 class DataQualityCheck(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    run_id = models.UUIDField(null=True, blank=True)
+    run_id = models.UUIDField()
+    dataset = models.CharField(max_length=64, default="stockali")
     check_name = models.CharField(max_length=96)
     layer = models.CharField(max_length=32)
     passed = models.BooleanField(default=True)
@@ -560,25 +587,30 @@ class DataQualityCheck(models.Model):
     checked_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "data_quality_checks"
 
 
 class DeadLetterEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     topic = models.CharField(max_length=96)
+    partition = models.IntegerField(default=0)
+    offset = models.IntegerField(default=0)
+    event_key = models.CharField(max_length=128, null=True, blank=True)
     raw_payload = models.TextField()
     error_reason = models.TextField()
+    schema_version = models.CharField(max_length=32, null=True, blank=True)
+    replayed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "dead_letter_events"
 
 
 class DataLineage(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    run_id = models.UUIDField(null=True, blank=True)
+    run_id = models.UUIDField()
     source_uri = models.CharField(max_length=256)
     target_uri = models.CharField(max_length=256)
     layer_from = models.CharField(max_length=32)
@@ -587,12 +619,13 @@ class DataLineage(models.Model):
     recorded_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "data_lineage"
 
 
 class OutboxEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_id = models.CharField(max_length=64, default="")
     topic = models.CharField(max_length=96)
     artifact_id = models.CharField(max_length=96)
     event_type = models.CharField(max_length=64)
@@ -601,10 +634,12 @@ class OutboxEvent(models.Model):
     payload_json = models.TextField()
     status = models.CharField(max_length=32, default="pending")
     retry_count = models.IntegerField(default=0)
+    last_error = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    published_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "outbox_events"
 
 
@@ -615,7 +650,7 @@ class IndiaState(models.Model):
     is_synthetic = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "india_states"
 
 
@@ -623,35 +658,43 @@ class IndiaDistrict(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     state_id = models.UUIDField()
     name = models.CharField(max_length=64)
+    code = models.CharField(max_length=16, default="")
     is_synthetic = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "india_districts"
 
 
 class IndiaCity(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     district_id = models.UUIDField()
-    state_id = models.UUIDField(null=True, blank=True)
+    state_id = models.UUIDField()
     name = models.CharField(max_length=64)
     city_tier = models.CharField(max_length=16, default="Tier-1")
+    centroid_lat = models.FloatField(default=0.0)
+    centroid_lon = models.FloatField(default=0.0)
     is_synthetic = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "india_cities"
 
 
 class IndiaLocality(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     city_id = models.UUIDField()
+    district_id = models.UUIDField(default=uuid.uuid4)
     name = models.CharField(max_length=96)
-    pincode = models.CharField(max_length=16, null=True, blank=True)
+    pincode = models.CharField(max_length=16, default="")
+    urban_density = models.CharField(max_length=16, default="medium")
+    centroid_lat = models.FloatField(default=0.0)
+    centroid_lon = models.FloatField(default=0.0)
+    centroid = gis_models.PointField(geography=True, srid=4326)
     is_synthetic = models.BooleanField(default=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "india_localities"
 
 
@@ -659,9 +702,14 @@ class SyntheticDatasetRun(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     dataset_id = models.CharField(max_length=64, default="default")
     scale = models.CharField(max_length=32)
+    generator_version = models.CharField(max_length=32, default="1.0")
+    dataset_version = models.CharField(max_length=32, default="v1")
     random_seed = models.IntegerField(default=42)
+    config_json = models.TextField(default="{}")
+    summary_json = models.TextField(null=True, blank=True)
+    synthetic_source = models.CharField(max_length=64, default="stockali-india-ecosystem")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = "synthetic_dataset_runs"

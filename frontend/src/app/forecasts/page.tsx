@@ -136,13 +136,13 @@ export default function ForecastsPage() {
       title={t("intel.forecastsTitle")}
       subtitle={t("intel.forecastsSubtitle")}
     >
-      <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap gap-3 items-center justify-between`}>
-        <div className="flex flex-wrap gap-2.5">
+      <div className={`${INTEL_SURFACE.card} p-4 flex flex-wrap gap-3 items-center justify-between min-w-0 max-w-full`}>
+        <div className="flex flex-wrap gap-2.5 min-w-0 max-w-full">
           <select
             aria-label="Select store"
             value={storeId}
             onChange={(e) => setStoreId(e.target.value)}
-            className={INTEL_SURFACE.input}
+            className={`${INTEL_SURFACE.input} max-w-full min-w-0`}
           >
             {stores.map((s) => (
               <option key={s.id} value={s.id}>
@@ -155,7 +155,7 @@ export default function ForecastsPage() {
             aria-label="Select product"
             value={productId}
             onChange={(e) => setProductId(e.target.value)}
-            className={INTEL_SURFACE.input}
+            className={`${INTEL_SURFACE.input} max-w-full min-w-0`}
           >
             {products.map((p) => (
               <option key={p.id} value={p.id}>
@@ -168,7 +168,7 @@ export default function ForecastsPage() {
             aria-label="Select signal tier"
             value={tier}
             onChange={(e) => setTier(e.target.value)}
-            className={INTEL_SURFACE.input}
+            className={`${INTEL_SURFACE.input} max-w-full min-w-0`}
           >
             {["F0", "F0+", "F1", "F2", "F3"].map((t) => (
               <option key={t} value={t}>
@@ -181,7 +181,7 @@ export default function ForecastsPage() {
             aria-label="Select forecasting model"
             value={modelName}
             onChange={(e) => setModelName(e.target.value)}
-            className={INTEL_SURFACE.input}
+            className={`${INTEL_SURFACE.input} max-w-full min-w-0`}
           >
             <option value="lgbm">LightGBM</option>
             <option value="xgboost">XGBoost</option>

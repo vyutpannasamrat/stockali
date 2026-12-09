@@ -1,0 +1,15 @@
+area,route,workflow,status_against_django,evidence
+Auth & Session,/login,"Login, invalid credentials error, JWT localStorage persistence, logout",PASS,e2e_django_cutover.spec.ts #1
+RBAC Navigation,/admin,"Customer blocked from /admin; retailer & admin access respective portals",PASS,e2e_django_cutover.spec.ts #1 & #5
+Marketplace,/marketplace,"Product listing, search query, category/price filters",PASS,e2e_django_cutover.spec.ts #2
+Geospatial Map,/map,"Leaflet map render, GeoJSON stores, no StrictMode error",PASS,e2e_django_cutover.spec.ts #2
+Customer Account,/account,"Profile, Saved Locations, radius, language preferences",PASS,e2e_django_cutover.spec.ts #2
+Shopping Lists,/shopping-lists,"View shopping lists and pickup requests",PASS,e2e_django_cutover.spec.ts #2
+Retailer Inventory,/inventory,"Store selector, inventory stock levels & thresholds",PASS,e2e_django_cutover.spec.ts #3
+Replenishment,/replenishment,"F2 vs F0+ replenishment recommendations",PASS,e2e_django_cutover.spec.ts #3
+Forecasts,/forecasts,"ML demand forecasts & model comparison",PASS,e2e_django_cutover.spec.ts #4
+Signals,/signals,"Customer demand signals F0-F3 summary",PASS,e2e_django_cutover.spec.ts #4
+Research,/research,"Model experiment benchmarks (WAPE/MASE)",PASS,e2e_django_cutover.spec.ts #4
+Graph Explorer,/dashboard/graph-explorer,"GraphX store-product network & communities",PASS,e2e_django_cutover.spec.ts #4
+Admin Portal,/admin,"Verifications, audit logs, support requests, pending retailers",PASS,e2e_django_cutover.spec.ts #5
+Accessibility & Responsive,all core routes,"WCAG 2.1 AA axe-core + horizontal overflow (1280x800, 768x1024, 375x812)",PASS,a11y.spec.ts (3/3)
